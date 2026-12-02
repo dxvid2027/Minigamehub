@@ -22,12 +22,20 @@
     // Hash-based routing means every deep link resolves through index.html.
     "not_found_handling": "single-page-application"
   },
-  // Online play (Ultimate Squad rivals): one SQLite-backed Durable Object.
+  // Online play: Ultimate Squad rivals league, chess lobby and chess rooms,
+  // all SQLite-backed Durable Objects.
   // Available on the Workers Free plan; created automatically on deploy.
   "durable_objects": {
-    "bindings": [{ "name": "UT_LEAGUE", "class_name": "UTLeague" }]
+    "bindings": [
+      { "name": "UT_LEAGUE", "class_name": "UTLeague" },
+      { "name": "CHESS_LOBBY", "class_name": "ChessLobby" },
+      { "name": "CHESS_ROOM", "class_name": "ChessRoom" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UTLeague"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["UTLeague"] },
+    { "tag": "v2", "new_sqlite_classes": ["ChessLobby", "ChessRoom"] }
+  ],
   "observability": {
     "enabled": true
   }

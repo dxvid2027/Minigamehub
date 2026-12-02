@@ -37,6 +37,7 @@ const MODES = {
   blitz:  { name: "Blitz 3+2", icon: "⚡", desc: "Three minutes each plus two seconds a move. Don't flag!", clock: 180, inc: 2 },
   c960:   { name: "Chess960", icon: "🎲", desc: "Back ranks shuffled at random — no opening theory. Castling is off." },
   puzzle: { name: "Puzzles", icon: "🧩", desc: "Find checkmate in one move." },
+  online: { name: "Online", icon: "🌐", desc: "Play a real person: a random opponent, or a friend with a 5-letter code." },
   local:  { name: "2 Players", icon: "👥", desc: "Pass and play with a friend on this screen." },
 };
 
@@ -163,11 +164,16 @@ export class ChessGame extends GameBase {
     const grid = el("div", { class: "chess-modes" });
     const go = (mode, level) => { this.mode = mode; this.aiLevel = level || "Normal"; audioManager.play("select"); closeModal(); this.start(); };
     for (const [id, m] of Object.entries(MODES)) {
-      const sub = id === "ranked" ? `${rankInfo(s.rating).label} · ${s.rating}${s.streak >= 2 ? ` · 🔥${s.streak}` : ""}` : id === "puzzle" ? `${s.puzzles.length}/${PUZZLES.length} solved` : "";
+      const rec = s.onlineRec;
+      const sub = id === "online" ? (rec ? `${rec.w}W ${rec.d}D ${rec.l}L online` : "") : id === "ranked" ? `${rankInfo(s.rating).label} · ${s.rating}${s.streak >= 2 ? ` · 🔥${s.streak}` : ""}` : id === "puzzle" ? `${s.puzzles.length}/${PUZZLES.length} solved` : "";
       const card = el("div", { class: `chess-mode${this.mode === id ? " current" : ""}` }, [
         el("div", { class: "ic" }, m.icon),
         el("div", { class: "tx" }, [el("b", {}, m.name), sub ? el("span", { class: "sub" }, sub) : null, el("span", {}, m.desc)]),
-        el("div", { class: "go" }, id === "casual" || id === "c960"
+        el("div", { class: "go" }, id === "online"
+          ? [el("button", { class: "btn btn-primary btn-sm", onClick: () => { closeModal(); this._onlineQuick(); } }, "Quick match"),
+             el("button", { class: "btn btn-ghost btn-sm", onClick: () => { closeModal(); this._onlineCreate(); } }, "Create game"),
+             el("button", { class: "btn btn-ghost btn-sm", onClick: () => { closeModal(); this._onlineJoinAsk(); } }, "Join with code")]
+          : id === "casual" || id === "c960"
           ? Object.entries(LEVEL_ELO).map(([l, e]) => el("button", { class: "btn btn-ghost btn-sm", title: `About ${e} Elo`, onClick: () => go(id, l) }, [l, el("small", { class: "elo" }, String(e))]))
           : [el("button", { class: "btn btn-primary btn-sm", onClick: () => go(id) }, "Play"),
              id === "ranked" ? el("button", { class: "btn btn-ghost btn-sm", onClick: () => { closeModal(); setTimeout(() => this._openPath(), 30); } }, "🗺 Path") : null].filter(Boolean)),
@@ -217,8 +223,10 @@ export class ChessGame extends GameBase {
         this.note = `${this.bot.emoji} ${this.bot.name} ${STYLE_TEXT[this.bot.style]}`;
       }
       if (this.mode === "local") this.human = null;
+      if (this.mode === "online") { this.human = null; this.net = { status: "connecting", names: {}, online: {}, applied: [] }; }
     }
-    this.flip = this.human === "b";
+    if (this.mode !== "online") this._netClose();
+    this.flip = this.human === "b" || (this.mode === "online" && this.onlineCfg?.want === "b");
     this.moves = [];
     this._gen = (this._gen || 0) + 1;
     this.mateKing = null; this._fx = null; this._anim = null;
@@ -229,6 +237,7 @@ export class ChessGame extends GameBase {
     this._clockT = performance.now();
     this._remember();
     this._render();
+    if (this.mode === "online") { this._netConnect(); return; }
     if (this.human && this.turn !== this.human) this._scheduleAI();
   }
 
@@ -404,6 +413,7 @@ export class ChessGame extends GameBase {
   _onCellClick(r, c) {
     if (this.state !== "playing" || this.locked || this.over || this.promo) return;
     if (this.human && this.turn !== this.human) return;
+    if (this.mode === "online" && (!this.human || this.net?.status !== "playing")) return;
     if (this.mode === "puzzle" && this.solved) return;
     const piece = this.board[r][c];
     const legal = this._legalMoves(this.board, this.turn, this.enPassant);
@@ -421,6 +431,11 @@ export class ChessGame extends GameBase {
 
   _humanMove(move) {
     if (this.mode === "puzzle") return this._puzzleMove(move);
+    if (this.mode === "online") {
+      const uci = FILES[move.from.c] + (8 - move.from.r) + FILES[move.to.c] + (8 - move.to.r) + (move.promotion ? (move.promo || "q") : "");
+      this._netSend({ t: "move", uci });
+      this.net.applied.push(uci);
+    }
     this._makeMove(move);
   }
 
@@ -477,7 +492,7 @@ export class ChessGame extends GameBase {
     if (reps >= 3) return this._finish(null, "threefold repetition");
     if (this._deadPosition()) return this._finish(null, "insufficient material");
     if (inCheck) audioManager.play("error");
-    if (this.human && this.turn !== this.human) this._scheduleAI();
+    if (this.mode !== "online" && this.human && this.turn !== this.human) this._scheduleAI();
   }
 
   _puzzleMove(move) {
@@ -537,6 +552,7 @@ export class ChessGame extends GameBase {
 
   _resign() {
     if (this.over || this.state !== "playing") return;
+    if (this.mode === "online") { this._netSend({ t: "resign" }); return; }
     this._finish(this.human === "w" ? "b" : "w", "resignation");
   }
 
@@ -574,6 +590,18 @@ export class ChessGame extends GameBase {
     const s = this._store();
     const name = (c) => (c === "w" ? "White" : "Black");
     const how = reason === "checkmate" ? "by checkmate" : reason === "time" ? "on time" : reason === "resignation" ? "by resignation" : "";
+    if (this.mode === "online") {
+      // Online games end in place: the result shows under the board and a
+      // rematch is one tap away, with the connection kept open.
+      const me = this.human;
+      const res = !winner ? "d" : winner === me ? "w" : "l";
+      if (me) { s.onlineRec ??= { w: 0, d: 0, l: 0 }; s.onlineRec[res]++; saveManager.saveNow(); }
+      const opp = this.net.names[me === "w" ? "b" : "w"] || "Opponent";
+      this.net.endMsg = !winner ? `Draw by ${reason}.` : winner === me ? `You beat ${opp} ${how}!` : me ? `${opp} wins ${how}.` : `${this.net.names[winner]} wins ${how}.`;
+      audioManager.play(res === "w" ? "win" : res === "l" ? "lose" : "gameover");
+      this._renderBars();
+      return;
+    }
     setTimeout(() => {
       if (this.mode === "local") {
         if (!winner) return this.endGame({ result: "draw", score: 1, message: `Draw by ${reason}.` });
@@ -735,6 +763,11 @@ export class ChessGame extends GameBase {
     this._clockEls = {};
     const label = (side) => {
       if (this.mode === "local") return side === "w" ? "White" : "Black";
+      if (this.mode === "online") {
+        const n = this.net?.names?.[side];
+        const tag = side === this.human ? " (you)" : "";
+        return n ? `${n}${tag}${this.net.online?.[side] === false ? " · offline" : ""}` : side === this.human ? "You" : "Waiting…";
+      }
       if (this.mode === "puzzle") return side === this.human ? "You" : "Defender";
       if (side === this.human) return this.mode === "ranked" ? `You · ${rankInfo(s.rating).label} · ${s.rating}${s.streak >= 2 ? ` 🔥${s.streak}` : ""}` : "You";
       return this.mode === "ranked" ? `${this.bot.emoji} ${this.bot.name} · ${this.botRating}` : `🤖 AI · ${this.mode === "blitz" ? "Blitz" : this.aiLevel} · ${this._aiElo()}`;
@@ -758,7 +791,25 @@ export class ChessGame extends GameBase {
     this.actions.innerHTML = "";
     const btn = (txt, fn, cls = "btn btn-ghost btn-sm") => el("button", { class: cls, onClick: fn }, txt);
     const acts = [btn("🎨 Design", () => this._openDesigner())];
-    if (this.mode === "puzzle") {
+    if (this.mode === "online") {
+      const n = this.net || {};
+      if (n.status === "waiting" && this.onlineCfg?.room) {
+        acts.push(el("span", { class: "chess-note ok" }, `Code: ${this.onlineCfg.room}`));
+        acts.push(btn("📋 Copy", () => { navigator.clipboard?.writeText(this.onlineCfg.room).catch(() => {}); this._netToast("Code copied"); }));
+        acts.push(el("span", { class: "chess-note" }, "Waiting for your opponent…"));
+      } else if (n.status === "connecting") acts.push(el("span", { class: "chess-note" }, "Connecting…"));
+      else if (n.status === "error") { acts.push(el("span", { class: "chess-note" }, n.error || "Connection lost.")); acts.push(btn("↻ Reconnect", () => this._netConnect())); }
+      else if (this.over) {
+        acts.push(el("span", { class: "chess-note ok" }, n.endMsg || "Game over"));
+        acts.push(btn(n.rematchMine ? "Rematch asked…" : n.rematchTheirs ? "✔ Accept rematch" : "↻ Rematch", () => { this._netSend({ t: "rematch" }); }, "btn btn-primary btn-sm"));
+        acts.push(btn("New opponent", () => this._onlineQuick()));
+      } else if (this.human) acts.push(btn("🏳 Resign", () => this._resign()));
+      else acts.push(el("span", { class: "chess-note" }, "👀 Watching"));
+      const list = el("div", { class: "chess-moves" });
+      (this.moves || []).forEach((m, i) => { if (i % 2 === 0) list.appendChild(el("i", {}, `${i / 2 + 1}.`)); list.appendChild(el("span", { class: i === this.moves.length - 1 ? "last" : "" }, m)); });
+      acts.push(list);
+      requestAnimationFrame(() => { list.scrollLeft = list.scrollWidth; });
+    } else if (this.mode === "puzzle") {
       acts.push(el("span", { class: `chess-note${this.solved ? " ok" : ""}` }, this.note));
       acts.push(btn(this.solved ? "Next puzzle ▶" : "Skip ▶", () => this._nextPuzzle(), this.solved ? "btn btn-primary btn-sm" : "btn btn-ghost btn-sm"));
     } else {
@@ -776,6 +827,136 @@ export class ChessGame extends GameBase {
     this.setHud({ Mode: this.mode === "ranked" ? rankInfo(s.rating).label : MODES[this.mode].name, Turn: this.over ? "—" : this.turn === "w" ? "White" : "Black" });
     void opp;
   }
+
+  // ----------------------------------------------------------- ONLINE -----
+  _netId() {
+    const s = this._store();
+    s.netId ??= [...crypto.getRandomValues(new Uint8Array(10))].map(b => b.toString(16).padStart(2, "0")).join("");
+    return s.netId;
+  }
+  _netName() { return saveManager.data.profile?.username || "Player"; }
+  _netToast(text) { const t = el("div", { class: "chess-net-toast" }, text); this.wrap.appendChild(t); setTimeout(() => t.remove(), 1800); }
+
+  async _api(path, body) {
+    const res = await fetch(`/api/chess/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) });
+    if (!(res.headers.get("content-type") || "").includes("json")) throw new Error("offline");
+    return res.json();
+  }
+
+  _netUnavailable() {
+    openModal({
+      title: "🌐 Online chess",
+      bodyNode: el("p", {}, "Online play isn't reachable right now. It needs the deployed site (or `npm run dev` locally) and an internet connection."),
+      footerNode: el("div", { class: "modal-foot" }, [el("button", { class: "btn btn-primary", onClick: () => closeModal() }, "OK")]),
+    });
+  }
+
+  _startOnline(cfg) {
+    this.onlineCfg = cfg;
+    this.mode = "online";
+    closeModal();
+    this.start();
+  }
+
+  async _onlineCreate() {
+    try { const r = await this._api("create"); this._startOnline({ room: r.room, want: "w" }); }
+    catch { this._netUnavailable(); }
+  }
+
+  _onlineJoinAsk() {
+    const input = el("input", { class: "chess-code-input", maxlength: 5, placeholder: "ABCDE", autocapitalize: "characters" });
+    const go = () => { const code = input.value.trim().toUpperCase(); if (/^[A-Z0-9]{5}$/.test(code)) this._startOnline({ room: code, want: null }); else input.classList.add("bad"); };
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+    openModal({
+      title: "🌐 Join a game",
+      bodyNode: el("div", { class: "chess-join" }, [el("p", {}, "Enter the 5-letter code your friend sees under their board."), input]),
+      footerNode: el("div", { class: "modal-foot" }, [el("button", { class: "btn btn-ghost", onClick: () => closeModal() }, "Cancel"), el("button", { class: "btn btn-primary", onClick: go }, "Join")]),
+    });
+    setTimeout(() => input.focus(), 50);
+  }
+
+  /** Waits in the lobby until someone else is looking too. */
+  async _onlineQuick() {
+    const pid = this._netId(), name = this._netName();
+    let cancelled = false;
+    const info = el("p", { class: "chess-search" }, "Looking for an opponent…");
+    openModal({
+      title: "🌐 Quick match",
+      bodyNode: el("div", { class: "chess-searching" }, [el("div", { class: "chess-spinner" }), info, el("small", {}, "If nobody turns up, ask a friend to search at the same time — or create a game and share the code.")]),
+      onClose: () => { if (!cancelled) { cancelled = true; this._api("cancel", { pid }).catch(() => {}); } },
+      footerNode: el("div", { class: "modal-foot" }, [el("button", { class: "btn btn-ghost", onClick: () => closeModal() }, "Cancel")]),
+    });
+    const t0 = Date.now();
+    while (!cancelled) {
+      let r;
+      try { r = await this._api("quick", { pid, name }); } catch { cancelled = true; closeModal(); this._netUnavailable(); return; }
+      if (cancelled) return;
+      if (r.room) { cancelled = true; this._startOnline({ room: r.room, want: r.color }); return; }
+      const sec = Math.round((Date.now() - t0) / 1000);
+      info.textContent = `Looking for an opponent… ${sec}s`;
+      if (sec > 120) { cancelled = true; closeModal(); this._netToast("Nobody found — try again or play a friend with a code."); return; }
+      await new Promise(res => setTimeout(res, 1500));
+    }
+  }
+
+  _netSend(msg) { try { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(msg)); } catch { /* reconnect handles it */ } }
+  _netClose() { if (this.ws) { this.ws.onclose = null; try { this.ws.close(); } catch { /* fine */ } this.ws = null; } clearInterval(this._netPing); }
+
+  _netConnect() {
+    this._netClose();
+    const cfg = this.onlineCfg;
+    if (!cfg?.room) return;
+    const proto = location.protocol === "https:" ? "wss" : "ws";
+    const q = new URLSearchParams({ room: cfg.room, pid: this._netId(), name: this._netName() });
+    if (cfg.want) q.set("want", cfg.want);
+    this.net.status = "connecting";
+    let ws;
+    try { ws = new WebSocket(`${proto}://${location.host}/api/chess/ws?${q}`); } catch { this.net.status = "error"; this._renderBars(); return; }
+    this.ws = ws;
+    const gen = this._gen;
+    ws.onmessage = (e) => { if (gen === this._gen) this._netState(JSON.parse(e.data)); };
+    ws.onclose = () => {
+      if (gen !== this._gen || this.mode !== "online") return;
+      this.net.status = "error"; this.net.error = "Connection lost — reconnecting…"; this._renderBars();
+      setTimeout(() => { if (gen === this._gen && this.mode === "online" && this.state !== "ended") this._netConnect(); }, 2000);
+    };
+    this._netPing = setInterval(() => this._netSend({ t: "ping" }), 25000);
+  }
+
+  /** The server's view of the game is the truth: replay anything we haven't shown. */
+  _netState(m) {
+    if (m.t === "error") { if (m.error === "illegal") this._netToast("That move was rejected."); return; }
+    if (m.t !== "state") return;
+    const n = this.net;
+    n.names = { w: m.white?.name, b: m.black?.name };
+    n.online = { w: m.white?.online, b: m.black?.online };
+    n.rematchMine = !!(m.rematch && this.human && m.rematch[this.human]);
+    n.rematchTheirs = !!(m.rematch && this.human && m.rematch[this.human === "w" ? "b" : "w"]);
+    const you = m.you === "s" ? null : m.you;
+    const restarted = m.moves.length < n.applied.length || m.moves.some((u, i) => i < n.applied.length && n.applied[i] !== u);
+    if (restarted || this.human !== you) {
+      // A rematch, a reconnect, or seats changed: rebuild from the start.
+      this.board = initialBoard(); this.turn = "w"; this.enPassant = null;
+      this.history = []; this.moves = []; this.uci = []; this.lastMove = null; this.halfmove = 0; this.reps = new Map();
+      this.over = false; this.mateKing = null; n.applied = []; n.endMsg = null;
+      this.human = you; this.flip = you === "b";
+    }
+    n.status = m.status;
+    for (const uci of m.moves.slice(n.applied.length)) {
+      const legal = this._legalMoves(this.board, this.turn, this.enPassant);
+      const mv = legal.find(x => FILES[x.from.c] + (8 - x.from.r) + FILES[x.to.c] + (8 - x.to.r) === uci.slice(0, 4));
+      if (!mv) break;
+      n.applied.push(uci);
+      const wasOver = this.over;
+      this._makeMove({ ...mv, promo: mv.promotion ? (uci[4] || "q") : undefined });
+      if (!wasOver && this.over) break;
+    }
+    if (m.status === "over" && m.result && !this.over) this._finish(m.result.winner, m.result.reason);
+    this._render();
+  }
+
+  onDestroyRound() { this._netClose(); }
+  onDestroy() { this._netClose(); }
 
   // -------------------------------------------------------- DESIGNER -----
   _openDesigner(onDone) {

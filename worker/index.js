@@ -4,11 +4,13 @@
 // The site itself is static and served straight from the assets binding.
 // Only /api/* reaches this script (see run_worker_first in wrangler.jsonc).
 //
+//   /api/chess/* Online chess — quick-match lobby and one room per game.
 //   /api/ut/*   Ultimate Squad Online Rivals — one Durable Object ("global")
 //               with a SQLite database of every club's squad, rivals rating
 //               and record, matchmaking tickets and the leaderboard.
 // ==========================================================================
 import { DurableObject } from "cloudflare:workers";
+import { _internals as ENGINE } from "../js/games/chessEngine.js";
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status,
@@ -22,6 +24,12 @@ export default {
       const stub = env.UT_LEAGUE.get(env.UT_LEAGUE.idFromName("global"));
       return stub.fetch(request);
     }
+    if (url.pathname === "/api/chess/ws") {
+      const room = (url.searchParams.get("room") || "").toUpperCase();
+      if (!/^[A-Z0-9]{5}$/.test(room)) return json({ error: "room" }, 400);
+      return env.CHESS_ROOM.get(env.CHESS_ROOM.idFromName(room)).fetch(request);
+    }
+    if (url.pathname.startsWith("/api/chess/")) return env.CHESS_LOBBY.get(env.CHESS_LOBBY.idFromName("lobby")).fetch(request);
     if (url.pathname.startsWith("/api/")) return json({ error: "not_found" }, 404);
     return env.ASSETS.fetch(request);
   },
@@ -162,4 +170,154 @@ export class UTLeague extends DurableObject {
       return json({ error: "server", message: String(err?.message || err).slice(0, 200) }, 500);
     }
   }
+}
+
+// ==========================================================================
+// Online chess — a lobby for quick matches and one Durable Object per game
+// room. Players talk to their room over a WebSocket; the room checks every
+// move with the same engine the AI uses, so nobody can play an illegal one.
+// ==========================================================================
+
+const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const roomCode = () => [...crypto.getRandomValues(new Uint8Array(5))].map(b => CODE_CHARS[b % CODE_CHARS.length]).join("");
+const PROMO = { q: 5, r: 4, b: 3, n: 2 };
+
+function startPos() {
+  const back = ["r", "n", "b", "q", "k", "b", "n", "r"];
+  const board = Array.from({ length: 8 }, () => Array(8).fill(null));
+  for (let c = 0; c < 8; c++) {
+    board[0][c] = { type: back[c], color: "b", moved: false }; board[1][c] = { type: "p", color: "b", moved: false };
+    board[6][c] = { type: "p", color: "w", moved: false }; board[7][c] = { type: back[c], color: "w", moved: false };
+  }
+  return ENGINE.Pos.fromGame(board, "w", null);
+}
+
+/** Replays a game; returns the position, or null at the first illegal move. */
+function replay(moves) {
+  const pos = startPos();
+  const seen = new Map();
+  let half = 0;
+  const key = () => Array.from(pos.b).join(",") + pos.side + pos.castle + pos.ep;
+  seen.set(key(), 1);
+  for (const uci of moves) {
+    const legal = pos.legal();
+    const base = legal.find(m => ENGINE.uciOf(m) === uci.slice(0, 4) && (!m.promo || true));
+    if (!base) return null;
+    const m = base.promo ? { ...base, promo: PROMO[uci[4] || "q"] || 5 } : base;
+    const pawn = (pos.b[m.f] & 7) === 1;
+    half = m.cap || pawn ? 0 : half + 1;
+    pos.make(m);
+    const k = key(); seen.set(k, (seen.get(k) || 0) + 1);
+  }
+  return { pos, half, reps: seen.get(key()) || 1 };
+}
+
+/** Game over? Checkmate, stalemate, 50 moves, threefold, bare kings. */
+function verdict(r) {
+  const { pos } = r;
+  const us = pos.side;
+  if (!pos.legal().length) return pos.inCheck(us) ? { winner: us ? "w" : "b", reason: "checkmate" } : { winner: null, reason: "stalemate" };
+  if (r.half >= 100) return { winner: null, reason: "the fifty-move rule" };
+  if (r.reps >= 3) return { winner: null, reason: "threefold repetition" };
+  let minor = 0, major = 0;
+  for (let s = 21; s < 99; s++) { const x = pos.b[s]; if (!x || x === 7) continue; const t = x & 7; if (t === 1 || t === 4 || t === 5) major++; else if (t === 2 || t === 3) minor++; }
+  if (!major && minor <= 1) return { winner: null, reason: "insufficient material" };
+  return null;
+}
+
+export class ChessLobby extends DurableObject {
+  constructor(ctx, env) { super(ctx, env); this.waiting = null; this.matched = new Map(); }
+  async fetch(request) {
+    const url = new URL(request.url);
+    const body = request.method === "POST" ? await request.json().catch(() => ({})) : {};
+    const pid = String(body.pid || "").slice(0, 40), name = cleanName(body.name) || "Player";
+    const now = Date.now();
+    if (url.pathname.endsWith("/create")) return json({ room: roomCode() });
+    if (!pid) return json({ error: "pid" }, 400);
+    if (url.pathname.endsWith("/cancel")) { if (this.waiting?.pid === pid) this.waiting = null; return json({ ok: true }); }
+    // quick
+    const done = this.matched.get(pid);
+    if (done) { this.matched.delete(pid); return json(done); }
+    const w = this.waiting;
+    if (w && w.pid !== pid && now - w.ts < 20000) {
+      this.waiting = null;
+      this.matched.set(w.pid, { room: w.room, color: "w", opp: name });
+      return json({ room: w.room, color: "b", opp: w.name });
+    }
+    if (w && w.pid === pid) { w.ts = now; return json({ wait: true }); }
+    this.waiting = { pid, name, room: roomCode(), ts: now };
+    return json({ wait: true });
+  }
+}
+
+export class ChessRoom extends DurableObject {
+  async _state() { return (await this.ctx.storage.get("g")) || { players: { w: null, b: null }, moves: [], status: "waiting", result: null, rematch: {}, created: Date.now() }; }
+  async _put(g) { await this.ctx.storage.put("g", g); }
+  _online(pid, closing) { return this.ctx.getWebSockets(pid).some(w => w !== closing && w.readyState === 1); }
+
+  async _broadcast(g, closing = null) {
+    for (const ws of this.ctx.getWebSockets()) {
+      if (ws === closing) continue;
+      const [pid] = this.ctx.getTags(ws);
+      const you = g.players.w?.pid === pid ? "w" : g.players.b?.pid === pid ? "b" : "s";
+      const pub = (p) => (p ? { name: p.name, online: this._online(p.pid, closing) } : null);
+      try { ws.send(JSON.stringify({ t: "state", you, white: pub(g.players.w), black: pub(g.players.b), moves: g.moves, status: g.status, result: g.result, rematch: g.rematch })); } catch { /* closed */ }
+    }
+  }
+
+  async fetch(request) {
+    if (request.headers.get("Upgrade") !== "websocket") return json({ error: "websocket" }, 426);
+    const url = new URL(request.url);
+    const pid = String(url.searchParams.get("pid") || "").slice(0, 40);
+    const name = cleanName(url.searchParams.get("name")) || "Player";
+    const want = url.searchParams.get("want");
+    if (!pid) return json({ error: "pid" }, 400);
+    const g = await this._state();
+    const seat = (c) => { g.players[c] = { pid, name }; };
+    if (g.players.w?.pid !== pid && g.players.b?.pid !== pid) {
+      if ((want === "w" || want === "b") && !g.players[want]) seat(want);
+      else if (!g.players.w) seat("w");
+      else if (!g.players.b) seat("b");
+      // otherwise: a spectator
+    }
+    if (g.players.w && g.players.b && g.status === "waiting") g.status = "playing";
+    await this._put(g);
+    const pair = new WebSocketPair();
+    this.ctx.acceptWebSocket(pair[1], [pid]);
+    await this._broadcast(g);
+    return new Response(null, { status: 101, webSocket: pair[0] });
+  }
+
+  async webSocketMessage(ws, raw) {
+    let msg; try { msg = JSON.parse(raw); } catch { return; }
+    const [pid] = this.ctx.getTags(ws);
+    const g = await this._state();
+    const me = g.players.w?.pid === pid ? "w" : g.players.b?.pid === pid ? "b" : null;
+    if (msg.t === "ping") { ws.send(JSON.stringify({ t: "pong" })); return; }
+    if (!me) return;
+    if (msg.t === "move" && g.status === "playing") {
+      const turn = g.moves.length % 2 === 0 ? "w" : "b";
+      const uci = String(msg.uci || "");
+      if (turn !== me || !/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(uci)) { ws.send(JSON.stringify({ t: "error", error: "not_your_move" })); return; }
+      const r = replay([...g.moves, uci]);
+      if (!r) { ws.send(JSON.stringify({ t: "error", error: "illegal" })); await this._broadcast(g); return; }
+      g.moves.push(uci);
+      const v = verdict(r);
+      if (v) { g.status = "over"; g.result = v; }
+    } else if (msg.t === "resign" && g.status === "playing") {
+      g.status = "over"; g.result = { winner: me === "w" ? "b" : "w", reason: "resignation" };
+    } else if (msg.t === "rematch" && g.status === "over") {
+      g.rematch[me] = true;
+      if (g.rematch.w && g.rematch.b) {
+        // Colours swap for the return game.
+        g.players = { w: g.players.b, b: g.players.w };
+        g.moves = []; g.status = "playing"; g.result = null; g.rematch = {};
+      }
+    } else return;
+    await this._put(g);
+    await this._broadcast(g);
+  }
+
+  async webSocketClose(ws) { try { ws.close(); } catch { /* already closed */ } const g = await this._state(); await this._broadcast(g, ws); }
+  async webSocketError(ws) { const g = await this._state(); await this._broadcast(g, ws); }
 }
