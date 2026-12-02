@@ -281,10 +281,11 @@ export class Match {
     this.banner = { text: "KICK-OFF", sub: `${o.user.name} v ${o.cpu.name}`, t: 0, dur: 1.6 };
     this.toasts = [];
     this.particles = [];
-    this.ctrl = this.bySide[0][9];
-    this.lastSwitch = 0;
-    this.prevPass = false; this.prevShoot = false;
-    this.charge = 0; this.charging = false;
+    // One record per human-controlled side. Side 0 is always the local
+    // player; side 1 is human only in online play (o.remote: an input-like
+    // object fed by the network), otherwise the AI runs it.
+    const human = (input, side) => ({ side, input, ctrl: this.bySide[side][9], lastSwitch: 0, prevPass: false, prevShoot: false, charge: 0, charging: false });
+    this.hum = [human(o.input, 0), o.remote ? human(o.remote, 1) : null];
     this.kickoffSide = Math.random() < 0.5 ? 0 : 1;
     this.firstKick = this.kickoffSide;
     this.cam = { x: L / 2, y: W / 2 };
@@ -293,6 +294,20 @@ export class Match {
     this.stats = { shots: [0, 0], onTarget: [0, 0], poss: [0, 0] };
     this._kickoffPositions(this.kickoffSide);
   }
+
+  // The local player's control state, under the names the rest of the
+  // engine (and the renderer) has always used.
+  get ctrl() { return this.hum[0].ctrl; }
+  set ctrl(v) { this.hum[0].ctrl = v; }
+  get charging() { return this.hum[0].charging; }
+  set charging(v) { this.hum[0].charging = v; }
+  get charge() { return this.hum[0].charge; }
+  set charge(v) { this.hum[0].charge = v; }
+  _isHuman(side) { return !!this.hum[side]; }
+  /** The human this screen belongs to (online, the guest sees side 1). */
+  get vh() { return this.hum[this.viewSide || 0] || this.hum[0]; }
+  _ctrlOf(side) { return this.hum[side]?.ctrl || null; }
+  _isCtrl(p) { return this.hum[p.side]?.ctrl === p; }
 
   get minute() { return Math.min(90, Math.floor((this.clock / (this.halfLen * 2)) * 90) + 1); }
 
@@ -305,7 +320,7 @@ export class Match {
     const gx = this._ownGoalX(p.side);
     return Math.abs(p.x - gx) < BOX_D + 0.5 && Math.abs(p.y - W / 2) < BOX_HALF + 0.5;
   }
-  _toast(text, color = "#ffffff") { this.toasts.push({ text, color, t: 0 }); if (this.toasts.length > 3) this.toasts.shift(); }
+  _toast(text, color = "#ffffff") { this.toasts.push({ text, color, t: 0, id: (this._toastId = (this._toastId || 0) + 1) }); if (this.toasts.length > 3) this.toasts.shift(); }
 
   _kickoffPositions(side) {
     for (const p of this.players) {
@@ -330,8 +345,7 @@ export class Match {
     this.setPiece = { kind: "kickoff", side, taker: kicker, x: L / 2, y: W / 2, t: 0 };
     // The picture starts on the centre spot, not wherever the camera was.
     this.cam.x = L / 2; this.cam.y = W / 2;
-    if (side === 0) this.ctrl = kicker;
-    else this.ctrl = this.bySide[0][9];
+    for (const h of this.hum) if (h) h.ctrl = h.side === side ? kicker : this.bySide[h.side][9];
   }
 
   // -------------------------------------------------------------- update --
@@ -522,8 +536,11 @@ export class Match {
     Object.assign(b, { x, y, z: 0, vx: 0, vy: 0, vz: 0, owner: taker, kind: null, target: null, inNet: false });
     this.setPiece = { kind, side, taker, x, y, t: 0 };
     this.phase = "setpiece"; this.phaseT = 0;
-    if (side === 0) this.ctrl = taker.role === "GK" ? this._nearestOutfield(0, x, y, taker) : taker;
-    else if (this.ctrl.side !== 0) this.ctrl = this._nearestOutfield(0, x, y);
+    for (const h of this.hum) {
+      if (!h) continue;
+      if (h.side === side) h.ctrl = taker.role === "GK" ? this._nearestOutfield(side, x, y, taker) : taker;
+      else if (h.ctrl.side !== h.side) h.ctrl = this._nearestOutfield(h.side, x, y);
+    }
     this._toast(kind === "corner" ? "Corner" : kind === "throw" ? "Throw-in" : "Goal kick", "#ffd76a");
   }
 
@@ -534,7 +551,7 @@ export class Match {
     for (const p of this.players) {
       // At a kick-off nobody moves until the ball is played.
       if (p === taker || sp.kind === "kickoff") { p.vx = p.vy = 0; continue; }
-      if (p === this.ctrl && sp.side === 1) { this._userMove(p, dt); this._integrate(p, dt); continue; }
+      if (this._isCtrl(p) && p.side !== sp.side) { this._userMove(p, dt, this.hum[p.side]); this._integrate(p, dt); continue; }
       let tgt = this._setPieceTarget(p, sp);
       this._steer(p, tgt.x, tgt.y, 0.8, dt);
       this._integrate(p, dt);
@@ -553,12 +570,13 @@ export class Match {
 
     const wait = sp.kind === "corner" ? 1.2 : sp.kind === "kickoff" ? 0.6 : 0.75;
     if (sp.t < wait) return;
-    if (sp.side === 0 && taker !== this.bySide[0][0]) {
+    const sh = this.hum[sp.side];
+    if (sh && taker !== this.bySide[sp.side][0]) {
       // Your set piece: you choose when and where.
-      const { pass, shoot } = this._buttons();
+      const { pass, shoot } = this._buttons(sh);
       if (pass || shoot || sp.t > 6) {
-        if (sp.kind === "corner") this._userCross(taker);
-        else this._userPass(taker, sp.kind === "throw");
+        if (sp.kind === "corner") this._userCross(taker, sh);
+        else this._userPass(taker, sp.kind === "throw", sh);
         this.phase = "play"; this.phaseT = 0;
       }
       return;
@@ -608,27 +626,29 @@ export class Match {
    * Button edges for this step. Held state alone misses a tap that starts and
    * ends between two frames, so the latched presses are read as well.
    */
-  _buttons() {
-    const inp = this.input;
+  _buttons(h = this.hum[0]) {
+    const inp = h.input;
     const passDown = inp.isDown("Space", "KeyJ") || !!inp.virtual.a;
     const shootDown = inp.isDown("KeyK", "KeyX", "KeyL") || !!inp.virtual.b;
     const passTap = inp.consumePressed("Space") | inp.consumePressed("KeyJ") | inp.consumeTap("a");
     const shootTap = inp.consumePressed("KeyK") | inp.consumePressed("KeyX") | inp.consumePressed("KeyL") | inp.consumeTap("b");
     const out = {
-      pass: (passDown && !this.prevPass) || !!passTap,
-      shoot: (shootDown && !this.prevShoot) || !!shootTap,
+      pass: (passDown && !h.prevPass) || !!passTap,
+      shoot: (shootDown && !h.prevShoot) || !!shootTap,
       shootDown,
-      shootUp: (!shootDown && this.prevShoot) || (!!shootTap && !shootDown),
+      shootUp: (!shootDown && h.prevShoot) || (!!shootTap && !shootDown),
     };
-    this.prevPass = passDown; this.prevShoot = shootDown;
+    h.prevPass = passDown; h.prevShoot = shootDown;
     return out;
   }
 
   _playStep(dt) {
     const b = this.ball;
-    const btn = this._buttons();
-    this._userActions(btn, dt);
-    this._autoSwitch();
+    for (const h of this.hum) {
+      if (!h) continue;
+      this._userActions(this._buttons(h), dt, h);
+      this._autoSwitch(h);
+    }
 
     // Who chases / presses on each side.
     const roles = [this._sideRoles(0), this._sideRoles(1)];
@@ -636,7 +656,7 @@ export class Match {
       if (p.stun > 0) { p.stun -= dt; p.vx *= 0.9; p.vy *= 0.9; this._integrate(p, dt); continue; }
       if (p.slideT > 0) { this._slideStep(p, dt); continue; }
       if (p.celebrate > 0) p.celebrate -= dt;
-      if (p === this.ctrl) { this._userMove(p, dt); this._integrate(p, dt); continue; }
+      if (this._isCtrl(p)) { this._userMove(p, dt, this.hum[p.side]); this._integrate(p, dt); continue; }
       if (p.role === "GK") { this._keeperAI(p, dt); this._integrate(p, dt); continue; }
       this._outfieldAI(p, roles[p.side], dt);
       this._integrate(p, dt);
@@ -657,10 +677,11 @@ export class Match {
       if (t < bestT) { second = best; secondT = bestT; best = p; bestT = t; }
       else if (t < secondT) { second = p; secondT = t; }
     }
-    if (side === 0) {
+    if (this._isHuman(side)) {
       // On your side the human is the first chaser; one AI mate helps out.
-      if (best === this.ctrl) return { chaser: null, presser: second && secondT < 2.2 ? second : null, cover: null };
-      return { chaser: best, presser: best, cover: second === this.ctrl ? null : second };
+      const ctrl = this._ctrlOf(side);
+      if (best === ctrl) return { chaser: null, presser: second && secondT < 2.2 ? second : null, cover: null };
+      return { chaser: best, presser: best, cover: second === ctrl ? null : second };
     }
     return { chaser: best, presser: best, cover: second };
   }
@@ -689,7 +710,7 @@ export class Match {
     }
     if (p === roles.presser) {
       const lead = 0.25;
-      this._steer(p, o.x + o.vx * lead, o.y + o.vy * lead, p.side === 0 ? 0.85 : 1, dt, 0.05);
+      this._steer(p, o.x + o.vx * lead, o.y + o.vy * lead, this._isHuman(p.side) ? 0.85 : 1, dt, 0.05);
       return;
     }
     if (p === roles.cover) {
@@ -710,7 +731,7 @@ export class Match {
     for (const q of opp) nearest = Math.min(nearest, hyp(q.x - p.x, q.y - p.y));
     p.decT -= dt;
     if (p.decT <= 0) {
-      p.decT = this.diff.think * rand(0.7, 1.3) * p.wit * (side === 0 ? 0.8 : 1);
+      p.decT = this.diff.think * rand(0.7, 1.3) * p.wit * (this._isHuman(side) ? 0.8 : 1);
       if (dGoal < 27 && (p.x - gx) * -att > 0) {
         let ps = dGoal < 11 ? 0.7 : dGoal < 17 ? 0.34 : dGoal < 22 ? 0.12 : 0.05;
         if (Math.abs(p.y - W / 2) > 18) ps *= 0.25;
@@ -845,8 +866,8 @@ export class Match {
   }
 
   // ---------------------------------------------------------- the human --
-  _userMove(p, dt) {
-    const ax = this.input.axes();
+  _userMove(p, dt, h = this.hum[p.side] || this.hum[0]) {
+    const ax = h.input.axes();
     let mx = ax.x, my = ax.y;
     const m = hyp(mx, my);
     const owner = this.ball.owner === p;
@@ -861,35 +882,35 @@ export class Match {
     }
     const acc = Math.min(1, dt * (m > 0.15 ? 8 : 6));
     p.vx += (vx - p.vx) * acc; p.vy += (vy - p.vy) * acc;
-    if (this.charging && owner) { p.vx *= 0.97; p.vy *= 0.97; }
+    if (h.charging && owner) { p.vx *= 0.97; p.vy *= 0.97; }
   }
 
-  _inputDir(p) {
-    const ax = this.input.axes();
+  _inputDir(p, h = this.hum[p.side] || this.hum[0]) {
+    const ax = h.input.axes();
     const m = hyp(ax.x, ax.y);
     return m > 0.2 ? Math.atan2(ax.y, ax.x) : p.dir;
   }
 
-  _userActions(btn, dt) {
-    const p = this.ctrl;
+  _userActions(btn, dt, h = this.hum[0]) {
+    const p = h.ctrl;
     const has = this.ball.owner === p;
     if (has) {
-      if (btn.pass) { this._userPass(p); this.charging = false; this.charge = 0; return; }
-      if ((btn.shootDown || btn.shoot) && (this.charging || btn.shoot)) { this.charging = true; this.charge = Math.min(1, this.charge + dt / 0.85); }
-      if (btn.shootUp && this.charging) {
-        const ax = this.input.axes();
+      if (btn.pass) { this._userPass(p, false, h); h.charging = false; h.charge = 0; return; }
+      if ((btn.shootDown || btn.shoot) && (h.charging || btn.shoot)) { h.charging = true; h.charge = Math.min(1, h.charge + dt / 0.85); }
+      if (btn.shootUp && h.charging) {
+        const ax = h.input.axes();
         const aim = clamp(ax.y * 1.0, -1, 1);
-        const dGoal = hyp(L - p.x, W / 2 - p.y);
-        if (dGoal > 38) this._loft(p, p.x + Math.cos(this._inputDir(p)) * 32, p.y + Math.sin(this._inputDir(p)) * 32, 6 + this.charge * 6);
-        else this._shoot(p, aim, Math.max(0.25, this.charge), this._pressure(p) < 2.2);
-        this.charging = false; this.charge = 0;
+        const dGoal = hyp(this._goalX(p.side) - p.x, W / 2 - p.y);
+        if (dGoal > 38) this._loft(p, p.x + Math.cos(this._inputDir(p, h)) * 32, p.y + Math.sin(this._inputDir(p, h)) * 32, 6 + h.charge * 6);
+        else this._shoot(p, aim, Math.max(0.25, h.charge), this._pressure(p) < 2.2);
+        h.charging = false; h.charge = 0;
       }
       return;
     }
-    this.charging = false; this.charge = 0;
-    if (btn.pass) this._switch(true);
+    h.charging = false; h.charge = 0;
+    if (btn.pass) this._switch(true, h);
     if (btn.shoot && p.slideT <= 0 && p.stun <= 0 && p.tackleCd <= 0) {
-      p.slideT = 0.5; p.slideDir = this._inputDir(p); p.dir = p.slideDir;
+      p.slideT = 0.5; p.slideDir = this._inputDir(p, h); p.dir = p.slideDir;
       p.tackleCd = 1.1;
       audioManager.play("swoosh");
       this._dust(p.x, p.y, 6);
@@ -902,31 +923,32 @@ export class Match {
     return n;
   }
 
-  _userPass(p, thrown = false) {
+  _userPass(p, thrown = false, h = this.hum[p.side] || this.hum[0]) {
     // A pass always finds a team-mate: the one you point at if there is one,
     // otherwise the best open man. It is never just kicked into space.
-    const ax = this.input.axes();
+    const ax = h.input.axes();
+    const own = this.bySide[p.side], opp = this.bySide[1 - p.side], att = this._att(p.side);
     const aimed = hyp(ax.x, ax.y) > 0.2;
     const dir = aimed ? Math.atan2(ax.y, ax.x) : p.dir;
     const fx = Math.cos(dir), fy = Math.sin(dir);
     let best = null, bestS = -Infinity;
-    for (const m of this.bySide[0]) {
+    for (const m of own) {
       if (m === p || m.role === "GK" || m.stun > 0) continue;
       const dx = m.x - p.x, dy = m.y - p.y, d = hyp(dx, dy);
       if (d < 2.5 || d > 55) continue;
       const cos = (dx * fx + dy * fy) / d;
-      const lane = this.bySide[1].some(q => this._nearSegment(q, p.x, p.y, m.x, m.y, 1.2));
+      const lane = opp.some(q => this._nearSegment(q, p.x, p.y, m.x, m.y, 1.2));
       let open = 10;
-      for (const q of this.bySide[1]) open = Math.min(open, hyp(q.x - m.x, q.y - m.y));
-      const s = cos * (aimed ? 4 : 1.5) - d / 35 - (lane ? 1.2 : 0) + open * 0.12 + (dx > 0 ? 0.3 : 0);
+      for (const q of opp) open = Math.min(open, hyp(q.x - m.x, q.y - m.y));
+      const s = cos * (aimed ? 4 : 1.5) - d / 35 - (lane ? 1.2 : 0) + open * 0.12 + (dx * att > 0 ? 0.3 : 0);
       if (s > bestS) { bestS = s; best = { m, lane, d }; }
     }
-    if (!best) best = { m: this._nearestOutfield(0, p.x, p.y, p), lane: false, d: 10 };
+    if (!best) best = { m: this._nearestOutfield(p.side, p.x, p.y, p), lane: false, d: 10 };
     this._passTo(p, best.m, !thrown && best.lane && best.d > 16, thrown, true);
   }
 
-  _userCross(p) {
-    const tx = L - rand(6, 12), ty = W / 2 + clamp(this.input.axes().y * 6, -7, 7) + rand(-1.5, 1.5);
+  _userCross(p, h = this.hum[p.side] || this.hum[0]) {
+    const tx = this._goalX(p.side) - this._att(p.side) * rand(6, 12), ty = W / 2 + clamp(h.input.axes().y * 6, -7, 7) + rand(-1.5, 1.5);
     this._loft(p, tx, ty, rand(7.8, 9));
   }
 
@@ -940,29 +962,29 @@ export class Match {
     return best;
   }
 
-  _switch(manual = false) {
+  _switch(manual = false, h = this.hum[0]) {
     const b = this.ball;
     const tx = b.x + b.vx * 0.4, ty = b.y + b.vy * 0.4;
-    const next = this._nearestOutfield(0, tx, ty, manual ? this.ctrl : null);
-    if (next && next !== this.ctrl) { this.ctrl = next; this.lastSwitch = this.t; if (manual) audioManager.play("select"); }
+    const next = this._nearestOutfield(h.side, tx, ty, manual ? h.ctrl : null);
+    if (next && next !== h.ctrl) { h.ctrl = next; h.lastSwitch = this.t; if (manual && h.side === 0) audioManager.play("select"); }
   }
 
-  _autoSwitch() {
-    const b = this.ball;
-    if (b.owner && b.owner.side === 0) {
-      if (b.owner !== this.ctrl && b.owner.role !== "GK") { this.ctrl = b.owner; this.lastSwitch = this.t; }
+  _autoSwitch(h = this.hum[0]) {
+    const b = this.ball, side = h.side;
+    if (b.owner && b.owner.side === side) {
+      if (b.owner !== h.ctrl && b.owner.role !== "GK") { h.ctrl = b.owner; h.lastSwitch = this.t; }
       return;
     }
     // A pass to a team-mate hands you the receiver as it travels.
-    if (!b.owner && b.lastSide === 0 && b.target && b.target.side === 0 && b.target.role !== "GK") {
-      if (this.ctrl !== b.target && this.t - this.lastSwitch > 0.15) { this.ctrl = b.target; this.lastSwitch = this.t; }
+    if (!b.owner && b.lastSide === side && b.target && b.target.side === side && b.target.role !== "GK") {
+      if (h.ctrl !== b.target && this.t - h.lastSwitch > 0.15) { h.ctrl = b.target; h.lastSwitch = this.t; }
       return;
     }
-    if (this.t - this.lastSwitch < 0.9 || this.ctrl.slideT > 0) return;
+    if (this.t - h.lastSwitch < 0.9 || h.ctrl.slideT > 0) return;
     const tx = b.owner ? b.owner.x : b.x, ty = b.owner ? b.owner.y : b.y;
-    const near = this._nearestOutfield(0, tx, ty);
-    if (near && near !== this.ctrl && hyp(this.ctrl.x - tx, this.ctrl.y - ty) - hyp(near.x - tx, near.y - ty) > 7) {
-      this.ctrl = near; this.lastSwitch = this.t;
+    const near = this._nearestOutfield(side, tx, ty);
+    if (near && near !== h.ctrl && hyp(h.ctrl.x - tx, h.ctrl.y - ty) - hyp(near.x - tx, near.y - ty) > 7) {
+      h.ctrl = near; h.lastSwitch = this.t;
     }
   }
 
@@ -1077,7 +1099,7 @@ export class Match {
           }
           o.stun = 0.35;
           audioManager.play("step");
-          if (p.side === 0 && p === this.ctrl) this._toast("Won it back!", "#2ee6a6");
+          if (p.side === 0 && this._isCtrl(p)) this._toast("Won it back!", "#2ee6a6");
           return;
         }
       }
@@ -1260,6 +1282,63 @@ export class Match {
     this.cam.y += (ty - this.cam.y) * k;
   }
 
+  // ------------------------------------------------------------ online --
+  // Live online play: the host's browser runs the real simulation and sends
+  // a compact snapshot ~20 times a second; the guest's browser holds a
+  // "view" Match that never simulates, only shows interpolated snapshots.
+
+  snapshot() {
+    const r1 = (v) => Math.round(v * 100) / 100, r2 = (v) => Math.round(v * 1000) / 1000;
+    const P = [];
+    for (const p of this.players) P.push(r1(p.x), r1(p.y), r2(p.dir), r1(p.vx), r1(p.vy), r2(p.slideT), r2(p.dive), r2(p.celebrate), r2(p.stun));
+    const b = this.ball, idx = (p) => (p ? this.players.indexOf(p) : -1);
+    if (this.banner && this.banner !== this._sentBanner) { this._sentBanner = this.banner; this._bannerId = (this._bannerId || 0) + 1; }
+    const sp = this.setPiece && this.phase === "setpiece" ? [this.setPiece.side, this.setPiece.kind, r2(this.setPiece.t), idx(this.setPiece.taker)] : null;
+    return {
+      P, b: [r1(b.x), r1(b.y), r2(b.z), r1(b.vx), r1(b.vy), idx(b.owner)],
+      sc: [...this.score], clk: r1(this.clock), half: this.half, ph: this.phase,
+      c: this.hum.map(h => (h ? idx(h.ctrl) : -1)), ch: this.hum.map(h => (h ? [h.charging ? 1 : 0, r2(h.charge)] : null)),
+      sp, sco: idx(this.scorer), fin: this.finished ? 1 : 0,
+      bn: this.banner ? { id: this._bannerId, text: this.banner.text, sub: this.banner.sub, dur: this.banner.dur, big: !!this.banner.big, color: this.banner.color || null } : null,
+      to: this.toasts.map(t => [t.id, t.text, t.color]),
+    };
+  }
+
+  /** Show a snapshot (or a blend of two, f = 0..1 from a to b). */
+  applySnapshot(a, b = a, f = 1) {
+    const lerp = (x, y) => x + (y - x) * f;
+    const lerpA = (x, y) => { let d = y - x; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return x + d * f; };
+    this.players.forEach((p, k) => {
+      const o = k * 9;
+      p.x = lerp(a.P[o], b.P[o]); p.y = lerp(a.P[o + 1], b.P[o + 1]); p.dir = lerpA(a.P[o + 2], b.P[o + 2]);
+      p.vx = b.P[o + 3]; p.vy = b.P[o + 4]; p.slideT = b.P[o + 5]; p.dive = b.P[o + 6]; p.celebrate = b.P[o + 7]; p.stun = b.P[o + 8];
+    });
+    const ball = this.ball;
+    ball.x = lerp(a.b[0], b.b[0]); ball.y = lerp(a.b[1], b.b[1]); ball.z = lerp(a.b[2], b.b[2]);
+    ball.vx = b.b[3]; ball.vy = b.b[4]; ball.owner = b.b[5] >= 0 ? this.players[b.b[5]] : null;
+    if (b.sc[0] > this.score[0] || b.sc[1] > this.score[1]) audioManager.play(b.sc[this.viewSide || 0] > this.score[this.viewSide || 0] ? "levelup" : "lose");
+    if (b.ph !== this.phase && (b.ph === "half" || b.ph === "full" || (b.ph === "setpiece" && this.phase === "intro"))) audioManager.play(b.ph === "full" ? "gameover" : "start");
+    this.score = [...b.sc]; this.clock = b.clk; this.half = b.half; this.phase = b.ph;
+    b.c.forEach((k, side) => { if (this.hum[side] && k >= 0) this.hum[side].ctrl = this.players[k]; });
+    b.ch.forEach((c, side) => { if (this.hum[side] && c) { this.hum[side].charging = !!c[0]; this.hum[side].charge = c[1]; } });
+    this.setPiece = b.sp ? { side: b.sp[0], kind: b.sp[1], t: b.sp[2], taker: this.players[b.sp[3]] || this.players[0], x: ball.x, y: ball.y } : null;
+    this.scorer = b.sco >= 0 ? this.players[b.sco] : null;
+    if (b.bn && b.bn.id !== this._shownBanner) { this._shownBanner = b.bn.id; this.banner = { ...b.bn, t: 0 }; }
+    this._seenToasts ??= new Set();
+    for (const [id, text, color] of b.to || []) if (!this._seenToasts.has(id)) { this._seenToasts.add(id); this._toast(text, color); }
+    if (b.fin) this.finished = true;
+  }
+
+  /** Per-frame animation for a view Match: camera, legs, banners — no physics. */
+  viewStep(dt) {
+    for (const p of this.players) p.anim += hyp(p.vx, p.vy) * dt * 2.4;
+    this.t += dt;
+    this._updateCamera(dt);
+    for (const t of this.toasts) t.t += dt;
+    this.toasts = this.toasts.filter(t => t.t < 1.8);
+    if (this.banner) { this.banner.t += dt; if (this.banner.t > this.banner.dur) this.banner = null; }
+  }
+
   // ------------------------------------------------------------ render --
   render(ctx, w, h, dpr) {
     const { ppm, vw, vh } = this._view(w, h);
@@ -1287,19 +1366,19 @@ export class Match {
     for (const p of ps) this._drawShadow(ctx, p, S, ppm);
     this._drawBallShadow(ctx, S, ppm);
     for (const p of ps) {
-      if (p === this.ctrl) this._drawMarker(ctx, p, S, ppm);
+      if (p === this.vh.ctrl) this._drawMarker(ctx, p, S, ppm);
       this._drawPlayer(ctx, p, S, ppm);
     }
     this._drawBall(ctx, S, ppm);
     this._drawGoalFrames(ctx, S, ppm);
     this._drawParticles(ctx, S, ppm);
-    if (this.charging) this._drawPower(ctx, S, ppm);
+    if (this.vh.charging) this._drawPower(ctx, S, ppm);
     this._drawOffscreen(ctx, w, h, S);
     this._drawScoreboard(ctx, w, h);
     this._drawMinimap(ctx, w, h);
     this._drawToasts(ctx, w, h);
     if (this.banner) this._drawBanner(ctx, w, h);
-    if (this.phase === "setpiece" && this.setPiece?.side === 0 && this.setPiece.t > 0.6 && this.setPiece.taker.role !== "GK") {
+    if (this.phase === "setpiece" && this.setPiece?.side === (this.viewSide || 0) && this.setPiece.t > 0.6 && this.setPiece.taker.role !== "GK") {
       const k = this.setPiece.kind;
       this._hint(ctx, w, h, k === "corner" ? "Press Pass or Shoot to cross" : k === "throw" ? "Aim and press Pass to throw" : "Press Pass to kick off");
     }
@@ -1509,17 +1588,17 @@ export class Match {
   }
 
   _drawPower(ctx, S, ppm) {
-    const p = this.ctrl;
+    const p = this.vh.ctrl;
     const [x, y] = S(p.x, p.y);
     const bw = 46, bh = 7, bx = x - bw / 2, by = y + ppm * 0.9 * PS;
     ctx.fillStyle = "rgba(8,10,20,0.75)"; rr(ctx, bx - 2, by - 2, bw + 4, bh + 4, 5); ctx.fill();
     const g = ctx.createLinearGradient(bx, 0, bx + bw, 0);
     g.addColorStop(0, "#2ee6a6"); g.addColorStop(0.6, "#ffd76a"); g.addColorStop(1, "#ff5470");
-    ctx.fillStyle = g; rr(ctx, bx, by, Math.max(4, bw * this.charge), bh, 3.5); ctx.fill();
+    ctx.fillStyle = g; rr(ctx, bx, by, Math.max(4, bw * this.vh.charge), bh, 3.5); ctx.fill();
   }
 
   _drawOffscreen(ctx, w, h, S) {
-    const [x, y] = S(this.ctrl.x, this.ctrl.y);
+    const [x, y] = S(this.vh.ctrl.x, this.vh.ctrl.y);
     if (x > 8 && x < w - 8 && y > 8 && y < h - 8) return;
     const cx = clamp(x, 16, w - 16), cy = clamp(y, 16, h - 16);
     const a = Math.atan2(y - h / 2, x - w / 2);
@@ -1588,8 +1667,8 @@ export class Match {
       dot(p.x, p.y, 2.6, "rgba(0,0,0,0.6)");
       dot(p.x, p.y, 2, cols[p.side]);
     }
-    dot(this.ctrl.x, this.ctrl.y, 3.4, "#ffd76a");
-    dot(this.ctrl.x, this.ctrl.y, 2, cols[0]);
+    dot(this.vh.ctrl.x, this.vh.ctrl.y, 3.4, "#ffd76a");
+    dot(this.vh.ctrl.x, this.vh.ctrl.y, 2, cols[0]);
     dot(this.ball.x, this.ball.y, 2.2, "#ffffff");
     ctx.restore();
   }

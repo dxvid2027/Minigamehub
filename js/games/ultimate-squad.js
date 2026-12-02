@@ -31,6 +31,7 @@ import {
 } from "./utData.js";
 import { cardEl, packEl } from "./utCards.js";
 import { online, rivalRank } from "./utOnline.js";
+import { LiveSession, RemoteInput, SnapBuffer, readControls } from "./utLive.js";
 import { currentEvent, timeLeft, eventCards, XP, PASS, LEVELS, XP_PER_LEVEL, ELITE_PRICE, CHALLENGES, EVENT_DAYS } from "./utEvent.js";
 
 // --- Packs -----------------------------------------------------------------
@@ -172,7 +173,8 @@ export class UltimateSquadGame extends GameBase {
     if (!s.owned.length) this._welcome(); else this._render();
   }
 
-  onDestroyRound() { this.match = null; }
+  onDestroyRound() { this.match = null; this._liveClose?.(); }
+  onDestroy() { this._liveClose?.(); }
 
   _setMode(mode) {
     this.mode = mode;
@@ -187,6 +189,7 @@ export class UltimateSquadGame extends GameBase {
   }
 
   onUpdate(dt) {
+    if (this.match && this.liveSt?.started && !this.liveSt.over) { this._liveStep(dt); return; }
     if (this.match) {
       this.match.update(dt);
       if (this.match.finished) this._matchOver();
@@ -317,7 +320,7 @@ export class UltimateSquadGame extends GameBase {
         el("button", { class: "btn btn-ghost", disabled: filled < 11 || undefined, onClick: () => this._prematch("friendly") }, "Friendly"),
       ]),
       s.packs.length ? el("button", { class: "ut-packs-hint", onClick: () => { this.tab = "store"; this._render(); } }, `🎁 You have ${s.packs.length} unopened pack${s.packs.length > 1 ? "s" : ""} — open them`) : null,
-      s.history.length ? el("div", { class: "ut-hist" }, [el("div", { class: "ut-lbl" }, "Recent matches"), ...s.history.slice(-6).reverse().map(h => el("div", { class: `ut-hrow ${h.r}` }, [el("b", {}, h.r.toUpperCase()), el("span", {}, `${h.gf}–${h.ga} vs ${h.opp}`), el("small", {}, h.kind === "div" ? `Div ${h.div}` : h.kind === "online" ? "🌐 Online" : "Friendly")]))]) : null,
+      s.history.length ? el("div", { class: "ut-hist" }, [el("div", { class: "ut-lbl" }, "Recent matches"), ...s.history.slice(-6).reverse().map(h => el("div", { class: `ut-hrow ${h.r}` }, [el("b", {}, h.r.toUpperCase()), el("span", {}, `${h.gf}–${h.ga} vs ${h.opp}`), el("small", {}, h.kind === "div" ? `Div ${h.div}` : h.kind === "online" ? "🌐 Online" : h.kind === "live" ? "⚡ Live" : "Friendly")]))]) : null,
     );
   }
 
@@ -711,6 +714,14 @@ export class UltimateSquadGame extends GameBase {
       el("div", { class: "ut-play" }, [
         el("button", { class: "btn btn-primary btn-lg", disabled: !filled || undefined, onClick: () => this._onlineFind() }, "🔎 Find an opponent"),
       ]),
+      el("div", { class: "ut-live" }, [
+        el("div", {}, [el("b", {}, "⚡ Live match"), el("span", {}, "Real time against another player: your squad against theirs, both of you on the pitch at once.")]),
+        el("div", { class: "ut-play" }, [
+          el("button", { class: "btn btn-primary", disabled: !filled || undefined, onClick: () => this._liveQuick() }, "⚡ Quick live match"),
+          el("button", { class: "btn btn-ghost", disabled: !filled || undefined, onClick: () => this._liveCreate() }, "Create game"),
+          el("button", { class: "btn btn-ghost", disabled: !filled || undefined, onClick: () => this._liveJoinAsk() }, "Join with code"),
+        ]),
+      ]),
       !filled ? el("p", { class: "ut-warn" }, "Fill all 11 positions in your squad to play online.") : null,
       el("div", { class: "ut-lbl" }, "Leaderboard · top 50"),
       board,
@@ -822,6 +833,181 @@ export class UltimateSquadGame extends GameBase {
         return;
       }
     }
+  }
+
+  // ------------------------------------------------------------- LIVE -----
+  // Real-time matches against another player: your squad against theirs,
+  // both of you on the pitch at once. See utLive.js for how it works.
+  _livePid() { const s = this._store(); s.livePid ??= [...crypto.getRandomValues(new Uint8Array(10))].map(b => b.toString(16).padStart(2, "0")).join(""); return s.livePid; }
+
+  _liveMyTeam() {
+    const s = this._store(), t = this._team();
+    if (t.xi.filter(Boolean).length < 11) return null;
+    return { name: s.club.name, kit: s.club.kit, formation: s.squad.formation, xi: t.xi.map(p => p.id) };
+  }
+
+  /** Builds a match team from a squad description (yours or the other player's). */
+  _liveTeam(d) {
+    const xi = (d.xi || []).map(pid => PLAYERS[pid]).filter(Boolean);
+    if (xi.length !== 11 || !FORMATIONS[d.formation]) return null;
+    const chem = chemistry(d.formation, xi);
+    const team = { ...this._clubTeam(String(d.name || "Club").slice(0, 20), d.kit | 0, `live:${d.name}:${d.kit}`), r: teamRating(xi) };
+    team.lineup = this._lineup(d.formation, xi, chem.per);
+    return { team, chem: chem.total, rating: team.r };
+  }
+
+  async _liveApi(path, body) {
+    const res = await fetch(`/api/live/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) });
+    if (!(res.headers.get("content-type") || "").includes("json")) throw Object.assign(new Error("offline"), { code: "offline" });
+    return res.json();
+  }
+
+  _liveUnavailable() { this._toastMsg("Live play isn't reachable right now (needs the deployed site)."); }
+
+  async _liveQuick() {
+    if (!this._liveMyTeam()) { this._toastMsg("Fill all 11 positions first."); return; }
+    const pid = this._livePid(), name = this._store().club.name;
+    let cancelled = false;
+    const info = el("p", { class: "chess-search" }, "Looking for a live opponent…");
+    openModal({
+      title: "⚡ Live match",
+      bodyNode: el("div", { class: "chess-searching" }, [el("div", { class: "chess-spinner" }), info, el("small", {}, "Both players need to search at the same time. Or create a game and send the code to a friend.")]),
+      onClose: () => { if (!cancelled) { cancelled = true; this._liveApi("cancel", { pid }).catch(() => {}); } },
+      footerNode: el("div", { class: "modal-foot" }, [el("button", { class: "btn btn-ghost", onClick: () => closeModal() }, "Cancel")]),
+    });
+    const t0 = Date.now();
+    while (!cancelled) {
+      let r;
+      try { r = await this._liveApi("quick", { pid, name }); } catch { cancelled = true; closeModal(); this._liveUnavailable(); return; }
+      if (cancelled) return;
+      if (r.room) { cancelled = true; closeModal(); this._liveOpen({ room: r.room, want: r.color === "w" ? "h" : "g" }); return; }
+      const sec = Math.round((Date.now() - t0) / 1000);
+      info.textContent = `Looking for a live opponent… ${sec}s`;
+      if (sec > 120) { cancelled = true; closeModal(); this._toastMsg("Nobody found — try again, or play a friend with a code."); return; }
+      await new Promise(res => setTimeout(res, 1500));
+    }
+  }
+
+  async _liveCreate() {
+    if (!this._liveMyTeam()) { this._toastMsg("Fill all 11 positions first."); return; }
+    try { const r = await this._liveApi("create"); this._liveOpen({ room: r.room, want: "h" }); }
+    catch { this._liveUnavailable(); }
+  }
+
+  _liveJoinAsk() {
+    if (!this._liveMyTeam()) { this._toastMsg("Fill all 11 positions first."); return; }
+    const input = el("input", { class: "chess-code-input", maxlength: 5, placeholder: "ABCDE", autocapitalize: "characters" });
+    const go = () => { const code = input.value.trim().toUpperCase(); if (/^[A-Z0-9]{5}$/.test(code)) { closeModal(); this._liveOpen({ room: code, want: "g" }); } else input.classList.add("bad"); };
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+    openModal({
+      title: "⚡ Join a live match",
+      bodyNode: el("div", { class: "chess-join" }, [el("p", {}, "Enter the 5-letter code from your friend."), input]),
+      footerNode: el("div", { class: "modal-foot" }, [el("button", { class: "btn btn-ghost", onClick: () => closeModal() }, "Cancel"), el("button", { class: "btn btn-primary", onClick: go }, "Join")]),
+    });
+    setTimeout(() => input.focus(), 50);
+  }
+
+  _liveOpen({ room, want }) {
+    this._liveClose();
+    const s = this._store();
+    this.liveSt = { room, role: null, ready: false, sentTeam: false, peerTeam: null, started: false, snaps: new SnapBuffer(100), ctl: { ta: 0, tb: 0 }, sendT: 0, done: false };
+    this.live = new LiveSession({ room, pid: this._livePid(), name: s.club.name, want, onMsg: (m) => this._liveMsg(m) });
+    const info = el("p", { class: "chess-search" }, "Connecting…");
+    this.liveSt.info = info;
+    openModal({
+      title: "⚡ Live match",
+      bodyNode: el("div", { class: "chess-searching" }, [
+        el("div", { class: "chess-spinner" }), info,
+        el("div", { class: "ut-live-code" }, [el("small", {}, "MATCH CODE"), el("b", {}, room)]),
+        el("small", {}, "Send this code to a friend — they join under Online → Live → Join with code."),
+      ]),
+      onClose: () => { if (!this.liveSt?.started) this._liveClose(); },
+      footerNode: el("div", { class: "modal-foot" }, [
+        el("button", { class: "btn btn-ghost", onClick: () => { navigator.clipboard?.writeText(room).catch(() => {}); this._toastMsg("Code copied"); } }, "📋 Copy code"),
+        el("button", { class: "btn btn-ghost", onClick: () => closeModal() }, "Cancel"),
+      ]),
+    });
+  }
+
+  _liveClose() { this.live?.close(); this.live = null; if (this.liveSt) this.liveSt.done = true; }
+
+  _liveMsg(m) {
+    const st = this.liveSt;
+    if (!st || st.done) return;
+    if (m.t === "seat") {
+      st.role = m.you;
+      const peer = m.you === "h" ? m.guest : m.host;
+      if (st.info) st.info.textContent = m.ready ? `Opponent: ${peer} — getting the teams out…` : "Waiting for your opponent…";
+      if (m.ready && !st.ready) { st.ready = true; this.live.send({ t: "team", team: this._liveMyTeam() }); }
+      if (!m.ready) st.ready = false;
+      return;
+    }
+    if (m.t === "team") {
+      st.peerTeam = m.team;
+      if (st.role === "h" && !st.started) { const minutes = this._store().len || 5; this.live.send({ t: "start", minutes }); this._liveKickoff(minutes); }
+      return;
+    }
+    if (m.t === "start" && st.role === "g" && !st.started) { this._liveKickoff(m.minutes); return; }
+    if (m.t === "s" && st.role === "g") { st.snaps.push(m.s); return; }
+    if (m.t === "in" && st.role === "h" && st.remote) { st.remote.feed(m); return; }
+    if (m.t === "left" || m.t === "disconnected") {
+      // The host leaving right after the final whistle is the normal end.
+      if (st.started && this.match && !st.over) this._liveOver(!(st.role === "g" && st.snaps.last?.fin));
+      else if (!st.started) { if (st.info) st.info.textContent = "Your opponent left. Waiting for someone else…"; st.ready = false; }
+    }
+  }
+
+  _liveKickoff(minutes) {
+    const st = this.liveSt;
+    const mine = this._liveTeam(this._liveMyTeam()), peer = this._liveTeam(st.peerTeam || {});
+    if (!mine || !peer) { this._toastMsg("The other squad couldn't be loaded."); this._liveClose(); closeModal(); return; }
+    const host = st.role === "h" ? mine : peer, guest = st.role === "h" ? peer : mine;
+    const [hk, gk] = pickKits(host.team, guest.team);
+    st.started = true;
+    closeModal();
+    st.remote = new RemoteInput();
+    this.match = new Match({
+      user: host.team, cpu: guest.team, userKit: hk, cpuKit: gk, userHome: true, minutes: Math.max(2, Math.min(10, minutes | 0 || 5)),
+      difficulty: "Pro", input: this.input, remote: st.remote, label: "⚡ Live",
+    });
+    if (st.role === "g") this.match.viewSide = 1;
+    this.pending = { kind: "live", opp: { club: (st.role === "h" ? guest : host).team }, chem: mine.chem };
+    this._setMode("match");
+    this._toastMsg(st.role === "h" ? "You attack → (right)" : "You attack ← (left)");
+  }
+
+  _liveStep(dt) {
+    const st = this.liveSt, m = this.match;
+    if (st.role === "h") {
+      m.update(dt);
+      st.sendT -= dt;
+      if (st.sendT <= 0 || m.finished) { st.sendT = 0.05; this.live?.send({ t: "s", s: m.snapshot() }); }
+      if (m.finished) this._liveOver(false);
+    } else {
+      st.sendT -= dt;
+      if (st.sendT <= 0) { st.sendT = 0.05; this.live?.send(readControls(this.input, st.ctl)); }
+      const smp = st.snaps.sample();
+      if (smp) m.applySnapshot(smp.a, smp.b, smp.f);
+      m.viewStep(dt);
+      if (st.snaps.last?.fin) this._liveOver(false);
+    }
+  }
+
+  _liveOver(forfeit) {
+    const st = this.liveSt;
+    if (st.over) return;
+    st.over = true;
+    const me = st.role === "h" ? 0 : 1;
+    if (st.role === "g" && st.snaps.last) this.match.applySnapshot(st.snaps.last);
+    let gf = this.match.score[me], ga = this.match.score[1 - me];
+    const scorers = st.role === "h" ? (this.match.result.events || []).filter(e => e.side === 0).map(e => `${e.name || "#" + e.num} ${e.min}'`) : [];
+    this.match = null;
+    this._setMode("hub");
+    // Leave the line open a moment so the final snapshot reaches the guest.
+    const sess = this.live; this.live = null; st.done = true;
+    setTimeout(() => sess?.close(), st.role === "h" ? 2500 : 0);
+    if (forfeit && gf <= ga) { gf = ga + 1; scorers.push("(opponent left — win by forfeit)"); }
+    this._finish(gf, ga, scorers, true);
   }
 
   // ------------------------------------------------------------ EVENT ----
@@ -1241,7 +1427,7 @@ export class UltimateSquadGame extends GameBase {
     const res = gf > ga ? "w" : gf === ga ? "d" : "l";
     const high = (kind === "div" && s.div <= 5) || (kind === "online" && (s.online?.sr || 0) >= 1150);
     const pack = res === "w" ? (high ? "premium" : "gold") : res === "d" ? (high ? "gold" : "silver") : (high ? "silver" : "bronze");
-    const base = kind === "div" ? 300 + (DIVS - s.div) * 90 : kind === "online" ? 450 : 150;
+    const base = kind === "div" ? 300 + (DIVS - s.div) * 90 : kind === "online" ? 450 : kind === "live" ? 500 : 150;
     const coins = Math.round(base * (res === "w" ? 1 : res === "d" ? 0.6 : 0.35) * (played ? 1 : 0.7)) + gf * 40;
     s.coins += coins;
     s.packs.push(pack);

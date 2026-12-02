@@ -5,6 +5,7 @@
 // Only /api/* reaches this script (see run_worker_first in wrangler.jsonc).
 //
 //   /api/chess/* Online chess — quick-match lobby and one room per game.
+//   /api/live/*  Live football — lobby and a relay room per match.
 //   /api/ut/*   Ultimate Squad Online Rivals — one Durable Object ("global")
 //               with a SQLite database of every club's squad, rivals rating
 //               and record, matchmaking tickets and the leaderboard.
@@ -30,6 +31,13 @@ export default {
       return env.CHESS_ROOM.get(env.CHESS_ROOM.idFromName(room)).fetch(request);
     }
     if (url.pathname.startsWith("/api/chess/")) return env.CHESS_LOBBY.get(env.CHESS_LOBBY.idFromName("lobby")).fetch(request);
+    if (url.pathname === "/api/live/ws") {
+      const room = (url.searchParams.get("room") || "").toUpperCase();
+      if (!/^[A-Z0-9]{5}$/.test(room)) return json({ error: "room" }, 400);
+      return env.LIVE_ROOM.get(env.LIVE_ROOM.idFromName(room)).fetch(request);
+    }
+    // Live football matchmaking reuses the lobby, in its own instance.
+    if (url.pathname.startsWith("/api/live/")) return env.CHESS_LOBBY.get(env.CHESS_LOBBY.idFromName("live")).fetch(request);
     if (url.pathname.startsWith("/api/")) return json({ error: "not_found" }, 404);
     return env.ASSETS.fetch(request);
   },
@@ -320,4 +328,60 @@ export class ChessRoom extends DurableObject {
 
   async webSocketClose(ws) { try { ws.close(); } catch { /* already closed */ } const g = await this._state(); await this._broadcast(g, ws); }
   async webSocketError(ws) { const g = await this._state(); await this._broadcast(g, ws); }
+}
+
+// ==========================================================================
+// Live football — a relay room per match. The host's browser runs the
+// match and sends snapshots; the guest sends its controls. The room only
+// seats the two players and passes messages between them.
+// ==========================================================================
+export class LiveRoom extends DurableObject {
+  _seat(ws) { return this.ctx.getTags(ws)[1]; }
+  _peers() { return this.ctx.getWebSockets().filter(w => w.readyState === 1); }
+
+  _announce() {
+    const socks = this._peers();
+    const host = socks.find(w => this._seat(w) === "h"), guest = socks.find(w => this._seat(w) === "g");
+    for (const w of socks) {
+      try {
+        w.send(JSON.stringify({ t: "seat", you: this._seat(w), host: host ? this.ctx.getTags(host)[2] : null, guest: guest ? this.ctx.getTags(guest)[2] : null, ready: !!(host && guest) }));
+      } catch { /* closed */ }
+    }
+  }
+
+  async fetch(request) {
+    if (request.headers.get("Upgrade") !== "websocket") return json({ error: "websocket" }, 426);
+    const url = new URL(request.url);
+    const pid = String(url.searchParams.get("pid") || "").slice(0, 40);
+    const name = cleanName(url.searchParams.get("name")) || "Player";
+    if (!pid) return json({ error: "pid" }, 400);
+    const socks = this._peers();
+    // Same player reconnecting keeps their seat; otherwise first in hosts.
+    const mine = socks.find(w => this.ctx.getTags(w)[0] === pid);
+    let seat = mine ? this._seat(mine) : null;
+    if (mine) { try { mine.close(1000, "replaced"); } catch { /* fine */ } }
+    if (!seat) {
+      const taken = new Set(socks.map(w => this._seat(w)));
+      const want = url.searchParams.get("want") === "g" ? "g" : url.searchParams.get("want") === "h" ? "h" : null;
+      seat = want && !taken.has(want) ? want : !taken.has("h") ? "h" : !taken.has("g") ? "g" : null;
+    }
+    if (!seat) return json({ error: "full" }, 409);
+    const pair = new WebSocketPair();
+    this.ctx.acceptWebSocket(pair[1], [pid, seat, name]);
+    this._announce();
+    return new Response(null, { status: 101, webSocket: pair[0] });
+  }
+
+  async webSocketMessage(ws, raw) {
+    if (typeof raw !== "string" || raw.length > 20000) return;
+    if (raw === '{"t":"ping"}') { ws.send('{"t":"pong"}'); return; }
+    const seat = this._seat(ws);
+    for (const w of this._peers()) if (w !== ws && this._seat(w) !== seat) { try { w.send(raw); } catch { /* closed */ } }
+  }
+
+  async webSocketClose(ws) {
+    try { ws.close(); } catch { /* already closed */ }
+    for (const w of this._peers()) if (w !== ws) { try { w.send(JSON.stringify({ t: "left", seat: this._seat(ws) })); } catch { /* closed */ } }
+  }
+  async webSocketError(ws) { return this.webSocketClose(ws); }
 }
