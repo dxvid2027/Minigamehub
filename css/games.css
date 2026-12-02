@@ -1283,3 +1283,12 @@ em.up { color: var(--accent-good, #2ee6a6); } em.down { color: var(--text-3); }
 .ut-xi-row { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 4px; }
 .ut-online-res { font-weight: 800; font-size: .85rem; padding: 6px 10px; border-radius: 8px; background: #ffffff10; }
 .ut-online-res.up { background: #2ee6a626; color: #8ff5cc; } .ut-online-res.down { background: #ff547026; color: #ffb0bd; }
+
+/* ---------- Chess: online ---------- */
+.chess-net-toast { position: absolute; left: 50%; top: 40%; transform: translateX(-50%); z-index: 6; padding: 8px 14px; border-radius: 10px; background: #14172aee; color: #fff; font-weight: 700; font-size: .85rem; box-shadow: 0 8px 24px #0008; animation: chessFade .2s; pointer-events: none; }
+.chess-searching { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.chess-searching small { color: var(--text-3); }
+.chess-spinner { width: 46px; height: 46px; border-radius: 50%; border: 4px solid #ffffff22; border-top-color: #22d3ee; animation: utSpin .9s linear infinite; }
+.chess-join { display: flex; flex-direction: column; gap: 10px; }
+.chess-code-input { font: 800 1.6rem Sora, monospace; letter-spacing: .4em; text-transform: uppercase; text-align: center; padding: 10px; border-radius: 10px; border: 2px solid #ffffff2a; background: #141c36; color: #fff; }
+.chess-code-input.bad { border-color: #ff5470; }
