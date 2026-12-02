@@ -30,6 +30,7 @@ import {
   fits, chemistry, teamRating, sellValue,
 } from "./utData.js";
 import { cardEl, packEl } from "./utCards.js";
+import { currentEvent, timeLeft, eventCards, XP, PASS, LEVELS, XP_PER_LEVEL, ELITE_PRICE, CHALLENGES, EVENT_DAYS } from "./utEvent.js";
 
 // --- Packs -----------------------------------------------------------------
 // Each slot is a rating range; within it, higher ratings are rarer.
@@ -43,9 +44,11 @@ export const PACKS = {
   jumbo:    { name: "Jumbo Rare", style: "jumbo", price: 50000, count: 12, slots: [S(82, 91, { rare: true })].concat([...Array(11)].map(() => S(75, 91, { rare: true, special: 0.03 }))), note: "One 82+ guaranteed" },
   ultimate: { name: "Ultimate Pack", style: "ultimate", price: 0, count: 24, slots: [S(84, 91, { rare: true }), S(84, 91, { rare: true }), S(80, 96, { special: 0.5, kind: "inform" })].concat([...Array(21)].map(() => S(75, 91, { rare: true, special: 0.04 }))), note: "Two 84+ guaranteed" },
   inform:   { name: "In-Form Pack", style: "inform", price: 0, count: 5, slots: [S(0, 99, { kind: "inform" })].concat([...Array(4)].map(() => S(78, 91, { rare: true }))), note: "One in-form guaranteed" },
+  event:    { name: "Event Pack", style: "event", price: 20000, count: 6, slots: [S(0, 99, { kind: "event", chance: 0.3 })].concat([...Array(5)].map(() => S(76, 91, { rare: true }))), note: "30% event card" },
+  eventplus: { name: "Event Pack+", style: "event", price: 0, count: 6, slots: [S(0, 99, { kind: "event" })].concat([...Array(5)].map(() => S(78, 91, { rare: true }))), note: "Event card guaranteed" },
   legend:   { name: "Legend Pack", style: "legend", price: 0, count: 5, slots: [S(0, 99, { kind: "legend" })].concat([...Array(4)].map(() => S(80, 91, { rare: true }))), note: "One legend guaranteed" },
 };
-const SHOP = ["bronze", "silver", "gold", "premium", "raregold", "jumbo"];
+const SHOP = ["bronze", "silver", "gold", "premium", "raregold", "jumbo", "event"];
 const DIVS = 10;
 const SEASON = 7;
 const divTarget = (d) => 55 + (DIVS - d) * 3.4;          // opponent team rating per division
@@ -161,6 +164,7 @@ export class UltimateSquadGame extends GameBase {
   onStart() {
     this.match = null;
     this._rollDaily();
+    this._event();
     const s = this._store();
     this.setScore(s.coins);
     this._setMode("hub");
@@ -253,12 +257,15 @@ export class UltimateSquadGame extends GameBase {
     const s = this._store();
     this._hud();
     this.hub.innerHTML = "";
-    const tabs = [["home", "🏟️", "Home"], ["squad", "📋", "Squad"], ["club", "🗂️", "Club"], ["store", "🛒", "Store"], ["tasks", "🎯", "Objectives"]];
+    const ev = currentEvent();
+    const tabs = [["home", "🏟️", "Home"], ["event", ev.theme.icon, "Event"], ["squad", "📋", "Squad"], ["club", "🗂️", "Club"], ["store", "🛒", "Store"], ["tasks", "🎯", "Objectives"]];
+    const evClaim = this._evClaimable();
     const claimable = this._claimableCount();
     const bar = el("div", { class: "ut-tabs" }, tabs.map(([id, ic, label]) => el("button", {
       class: `ut-tab${this.tab === id ? " on" : ""}`, onClick: () => { this.tab = id; audioManager.play("select"); this._render(); },
     }, [el("span", { class: "ic" }, ic), el("span", { class: "lb" }, label),
       id === "tasks" && claimable ? el("i", { class: "dot" }, String(claimable)) : null,
+      id === "event" && evClaim ? el("i", { class: "dot" }, String(evClaim)) : null,
       id === "store" && s.packs.length ? el("i", { class: "dot" }, String(s.packs.length)) : null])));
     const head = el("div", { class: "ut-head" }, [
       el("b", {}, s.club.name),
@@ -266,7 +273,7 @@ export class UltimateSquadGame extends GameBase {
     ]);
     const body = el("div", { class: "ut-body" });
     this.hub.append(head, bar, body);
-    ({ home: () => this._home(body), squad: () => this._squad(body), club: () => this._club(body), store: () => this._storeTab(body), tasks: () => this._tasks(body) }[this.tab] || (() => this._home(body)))();
+    ({ event: () => this._eventTab(body), home: () => this._home(body), squad: () => this._squad(body), club: () => this._club(body), store: () => this._storeTab(body), tasks: () => this._tasks(body) }[this.tab] || (() => this._home(body)))();
   }
 
   // ------------------------------------------------------------- HOME ----
@@ -289,6 +296,15 @@ export class UltimateSquadGame extends GameBase {
           el("small", {}, `${left} games left · 13 pts to go up${s.div < DIVS ? " · under 8 goes down" : ""}${s.div === 1 ? " · 16 pts wins the title" : ""}`),
         ]),
       ]),
+      (() => {
+        const { ev, st } = this._event();
+        const lvl = this._evLevel(), t = ev.theme;
+        return el("button", { class: `ut-ev-banner ev-${t.id}`, style: `--e1:${t.colors[0]};--e2:${t.colors[1]};--e3:${t.colors[2]}`, onClick: () => { this.tab = "event"; this._render(); } }, [
+          el("span", { class: "ic" }, t.icon),
+          el("div", {}, [el("b", {}, `${t.name} event`), el("small", {}, `Pass level ${lvl}/${LEVELS}${st.elite ? " · Elite" : ""} · ends in ${timeLeft(ev.left)}`)]),
+          el("span", { class: "go" }, "›"),
+        ]);
+      })(),
       el("div", { class: "ut-teamline" }, [
         el("span", {}, `Team rating ${t.rating}`), el("span", {}, `Chemistry ${t.chem.total}/33`), el("span", {}, `${s.squad.formation}`),
       ]),
@@ -533,8 +549,19 @@ export class UltimateSquadGame extends GameBase {
   /** Draw a pack's players. */
   _roll(def) {
     const out = [];
-    for (const sl of def.slots) {
+    for (let sl of def.slots) {
       let kind = sl.kind || null;
+      if (kind === "event" && sl.chance && Math.random() > sl.chance) kind = null;
+      if (kind === "event") {
+        const evPool = eventCards(currentEvent().theme.id).filter(p => !out.includes(p.id));
+        // Headliners are the rarest of the set.
+        const w = evPool.map(p => (p.headliner ? 0.25 : 1));
+        let r = Math.random() * w.reduce((a, b) => a + b, 0), chosen = evPool[0];
+        for (let k = 0; k < evPool.length; k++) { r -= w[k]; if (r <= 0) { chosen = evPool[k]; break; } }
+        out.push(chosen.id);
+        continue;
+      }
+      if (sl.kind === "event") { sl = { ...sl, lo: 78, hi: 91, rare: true }; }
       if (!kind && sl.special && Math.random() < sl.special) kind = Math.random() < 0.15 ? "legend" : "inform";
       let pool;
       if (kind) pool = PLAYERS.filter(p => p.type === kind && p.ovr >= sl.lo && p.ovr <= sl.hi && !out.includes(p.id));
@@ -561,7 +588,7 @@ export class UltimateSquadGame extends GameBase {
       if (!seen.has(pid)) { seen.add(pid); fresh.add(pid); }
     }
     s.seen = [...seen];
-    if (pack.id !== "starter") { s.stats.opened++; this._bump("opened", 1); }
+    if (pack.id !== "starter" && pack.id !== "pick") { s.stats.opened++; this._bump("opened", 1); this._evCount("opened", 1); this._evXp(XP.pack); }
     this._save();
     const cards = pids.map(id => PLAYERS[id]).sort((a, b) => b.ovr - a.ovr);
     const best = cards[0];
@@ -646,6 +673,157 @@ export class UltimateSquadGame extends GameBase {
     setTimeout(() => box.remove(), 2600);
   }
 
+  // ------------------------------------------------------------ EVENT ----
+  /** This event's progress, reset when a new 14-day event begins. */
+  _event() {
+    const s = this._store();
+    const ev = currentEvent();
+    if (!s.ev || s.ev.index !== ev.index) s.ev = { index: ev.index, xp: 0, elite: false, got: { free: [], elite: [] }, c: {}, ch: [] };
+    PACKS.event.name = `${ev.theme.name} Pack`;
+    PACKS.eventplus.name = `${ev.theme.name} Pack+`;
+    PACKS.event.style = PACKS.eventplus.style = `event ev-${ev.theme.id}`;
+    return { ev, st: s.ev };
+  }
+  _evXp(n) {
+    const { st } = this._event();
+    const before = Math.floor(st.xp / XP_PER_LEVEL);
+    st.xp = Math.min(LEVELS * XP_PER_LEVEL, st.xp + n);
+    const after = Math.floor(st.xp / XP_PER_LEVEL);
+    if (after > before) this._levelUp = after;
+  }
+  _evCount(key, n) { const { st } = this._event(); st.c[key] = (st.c[key] || 0) + n; }
+  _evLevel() { return Math.min(LEVELS, Math.floor(this._event().st.xp / XP_PER_LEVEL)); }
+  _evClaimable() {
+    const { st } = this._event();
+    const lv = this._evLevel();
+    let n = 0;
+    for (const L of PASS) if (L.lv <= lv) { if (!st.got.free.includes(L.lv)) n++; if (st.elite && !st.got.elite.includes(L.lv)) n++; }
+    for (const c of CHALLENGES) if ((st.c[c.key] || 0) >= c.goal && !st.ch.includes(c.id)) n++;
+    return n;
+  }
+
+  _eventTab(body) {
+    const s = this._store();
+    const { ev, st } = this._event();
+    const lv = this._evLevel();
+    const into = st.xp - lv * XP_PER_LEVEL;
+    const t = ev.theme;
+    const cards = eventCards(t.id);
+    const ownedIds = new Set(s.owned.map(o => o.p));
+    const head = el("div", { class: `ut-ev-head ev-${t.id}`, style: `--e1:${t.colors[0]};--e2:${t.colors[1]};--e3:${t.colors[2]}` }, [
+      el("div", { class: "ut-ev-title" }, [el("span", { class: "ic" }, t.icon), el("div", {}, [el("b", {}, t.name), el("small", {}, `${EVENT_DAYS}-day event · ends in ${timeLeft(ev.left)}`)])]),
+      el("div", { class: "ut-ev-lv" }, [
+        el("div", { class: "ut-ev-badge" }, [el("small", {}, "LEVEL"), el("b", {}, String(lv))]),
+        el("div", { class: "ut-ev-xp" }, [
+          el("div", { class: "ut-bar big" }, [el("i", { style: `width:${lv >= LEVELS ? 100 : (into / XP_PER_LEVEL) * 100}%` })]),
+          el("small", {}, lv >= LEVELS ? "Pass complete!" : `${into}/${XP_PER_LEVEL} XP to level ${lv + 1} · matches, wins, goals, packs and objectives give XP`),
+        ]),
+      ]),
+      st.elite ? el("div", { class: "ut-ev-elite on" }, "👑 Elite Pass active")
+        : el("button", {
+          class: "btn btn-primary btn-sm ut-ev-elite", disabled: s.coins < ELITE_PRICE || undefined,
+          onClick: async () => {
+            const ok = await confirmModal({ title: "Elite Pass", message: `Unlock the Elite track for ${t.name} for ◉ ${formatNumber(ELITE_PRICE)}? You get every Elite reward up to your level straight away, and more special cards.`, confirmLabel: "Unlock" });
+            if (!ok || s.coins < ELITE_PRICE) return;
+            s.coins -= ELITE_PRICE; st.elite = true; this._save(); audioManager.play("achievement"); this._render();
+          },
+        }, `👑 Unlock Elite Pass · ◉ ${formatNumber(ELITE_PRICE)}`),
+    ]);
+    // The pass: one column per level, free reward under elite reward.
+    const track = el("div", { class: "ut-pass" });
+    for (const L of PASS) {
+      const reached = L.lv <= lv;
+      const cell = (kind) => {
+        const r = L[kind], got = st.got[kind].includes(L.lv);
+        const locked = kind === "elite" && !st.elite;
+        const special = r === "head" || r.startsWith("pick");
+        return el("button", {
+          class: `ut-pass-cell ${kind}${got ? " got" : reached && !locked ? " ready" : ""}${locked ? " locked" : ""}${special ? " special" : ""}`,
+          disabled: got || !reached || locked || undefined,
+          onClick: () => { st.got[kind].push(L.lv); const name = this._reward(r); this._save(); audioManager.play("achievement"); if (!(r === "head" || r.startsWith("pick"))) { this._toastMsg(`Level ${L.lv}: ${name}`); this._render(); } },
+        }, [el("span", { class: "rw" }, this._passIcon(r)), el("small", {}, got ? "✔" : locked ? "🔒" : this._passLabel(r))]);
+      };
+      track.appendChild(el("div", { class: `ut-pass-col${L.lv === lv + 1 ? " next" : ""}${reached ? " reached" : ""}` }, [cell("elite"), el("b", { class: "n" }, String(L.lv)), cell("free")]));
+    }
+    const chall = el("div", { class: "ut-tasks" }, CHALLENGES.map(c => {
+      const v = Math.min(c.goal, st.c[c.key] || 0), done = v >= c.goal, claimed = st.ch.includes(c.id);
+      return el("div", { class: `ut-task${claimed ? " claimed" : done ? " done" : ""}` }, [
+        el("div", { class: "tx" }, [el("b", {}, c.text), el("div", { class: "ut-bar" }, [el("i", { style: `width:${(v / c.goal) * 100}%` })]), el("small", {}, `${v}/${c.goal} · +${c.xp} XP · ${this.rewardName(c.reward)}`)]),
+        claimed ? el("span", { class: "ok" }, "✔") : el("button", { class: "btn btn-primary btn-sm", disabled: !done || undefined, onClick: () => { st.ch.push(c.id); this._evXp(c.xp); const got = this._reward(c.reward); this._save(); audioManager.play("achievement"); this._toastMsg(`+${c.xp} XP · ${got}`); this._render(); } }, "Claim"),
+      ]);
+    }));
+    const showcase = el("div", { class: "ut-grid ut-ev-cards" });
+    for (const p of [...cards].sort((a, b) => b.ovr - a.ovr)) {
+      const has = ownedIds.has(p.id);
+      const c = cardEl(p, "md", { badge: has ? "OWNED" : p.headliner ? "HEADLINER" : null });
+      if (!has) c.classList.add("ut-missing");
+      showcase.appendChild(c);
+    }
+    const evPack = PACKS.event;
+    put(body,
+      head,
+      el("div", { class: "ut-lbl" }, `Pass · ${LEVELS} levels · Elite rewards on top, free below`),
+      track,
+      el("div", { class: "ut-ev-buy" }, [
+        packEl(evPack, "sm"),
+        el("div", { class: "tx" }, [el("b", {}, evPack.name), el("small", {}, `6 players · 30% chance of a ${t.name} card`)]),
+        el("button", { class: "btn btn-primary btn-sm", disabled: s.coins < evPack.price || undefined, onClick: () => { if (s.coins < evPack.price) return; s.coins -= evPack.price; s.packs.push("event"); this._save(); this._openOwned("event"); } }, `◉ ${formatNumber(evPack.price)}`),
+      ]),
+      el("div", { class: "ut-lbl" }, "Event challenges"), chall,
+      el("div", { class: "ut-lbl" }, `${t.name} cards · ${cards.filter(p => ownedIds.has(p.id)).length}/${cards.length} collected · only during this event`),
+      showcase,
+    );
+    // Scroll the pass to where you are.
+    requestAnimationFrame(() => { const nx = track.querySelector(".next") || track.lastChild; track.scrollLeft = Math.max(0, nx.offsetLeft - track.clientWidth / 2); });
+    if (this._levelUp) { this._toastMsg(`${t.icon} Level ${this._levelUp} reached!`); this._levelUp = null; }
+  }
+
+  _passIcon(r) {
+    if (r === "head") return "⭐";
+    if (r.startsWith("pick")) return "🃏";
+    if (r.startsWith("coins")) return "◉";
+    return r === "event" || r === "eventplus" ? currentEvent().theme.icon : "🎁";
+  }
+  _passLabel(r) {
+    if (r === "head") return "Headliner";
+    if (r.startsWith("pick")) return "Pick card";
+    if (r.startsWith("coins")) return formatNumber(+r.slice(6));
+    return { event: "Event", eventplus: "Event+", gold: "Gold", premium: "Premium", raregold: "Rare", jumbo: "Jumbo" }[r] || PACKS[r]?.name || r;
+  }
+
+  /** Choose one of three event cards (headliners for the top rewards). */
+  _pickEventCard(headliner) {
+    const s = this._store();
+    const t = currentEvent().theme;
+    const owned = new Set(s.owned.map(o => o.p));
+    let pool = eventCards(t.id).filter(p => !!p.headliner === headliner);
+    const fresh = pool.filter(p => !owned.has(p.id));
+    if (fresh.length >= 3) pool = fresh;
+    const three = [...pool].sort(() => Math.random() - 0.5).slice(0, 3);
+    const row = el("div", { class: "ut-pickrow" });
+    let picked = false;
+    const grant = (p) => {
+      picked = true;
+      this._openPack({ id: "pick", def: { name: `${t.name} pick`, style: `event ev-${t.id}`, count: 1 } }, [p.id], () => this._render());
+    };
+    for (const p of three) {
+      const c = cardEl(p, "lg", { badge: owned.has(p.id) ? "OWNED" : "NEW" });
+      c.addEventListener("click", () => {
+        picked = true;
+        closeModal();
+        this._openPack({ id: "pick", def: { name: `${t.name} pick`, style: `event ev-${t.id}`, count: 1 } }, [p.id], () => this._render());
+      });
+      row.appendChild(c);
+    }
+    openModal({
+      title: headliner ? `${t.icon} Choose your headliner` : `${t.icon} Choose an event card`,
+      bodyNode: el("div", { class: "ut-picker" }, [el("p", { class: "ut-note" }, "Tap the card you want. It joins your club for good."), row]),
+      // Closing without choosing still pays out: you get the first card.
+      onClose: () => { if (!picked) setTimeout(() => grant(three[0]), 50); },
+      footerNode: el("div", { class: "modal-foot" }, [el("span", { class: "ut-note" }, "Closing without choosing gives you the first card.")]),
+    });
+  }
+
   // -------------------------------------------------------- OBJECTIVES ---
   _rollDaily() {
     const s = this._store();
@@ -681,19 +859,27 @@ export class UltimateSquadGame extends GameBase {
   _reward(r) {
     const s = this._store();
     if (r.startsWith("coins:")) { s.coins += +r.slice(6); return `◉ ${formatNumber(+r.slice(6))}`; }
+    if (r.startsWith("pick:") || r === "head") { this._pickEventCard(r === "head"); return "Event card pick"; }
     s.packs.push(r);
     return PACKS[r].name;
   }
 
+  rewardName(r) {
+    if (r.startsWith("coins:")) return `◉ ${formatNumber(+r.slice(6))}`;
+    if (r === "head") return "⭐ Headliner pick";
+    if (r.startsWith("pick:")) return "🃏 Event card pick";
+    return `🎁 ${PACKS[r].name}`;
+  }
+
   _tasks(body) {
     const s = this._store();
-    const rewardName = (r) => (r.startsWith("coins:") ? `◉ ${formatNumber(+r.slice(6))}` : `🎁 ${PACKS[r].name}`);
+    const rewardName = (r) => this.rewardName(r);
     const daily = el("div", { class: "ut-tasks" }, (s.daily?.list || []).map(d => {
       const def = DAILY.find(x => x.id === d.id);
       const done = d.prog >= def.goal;
       return el("div", { class: `ut-task${d.claimed ? " claimed" : done ? " done" : ""}` }, [
         el("div", { class: "tx" }, [el("b", {}, def.text), el("div", { class: "ut-bar" }, [el("i", { style: `width:${(d.prog / def.goal) * 100}%` })]), el("small", {}, `${d.prog}/${def.goal} · ${rewardName(def.reward)}`)]),
-        d.claimed ? el("span", { class: "ok" }, "✔") : el("button", { class: "btn btn-primary btn-sm", disabled: !done || undefined, onClick: () => { d.claimed = true; const got = this._reward(def.reward); this._save(); audioManager.play("achievement"); this._toastMsg(`Claimed: ${got}`); this._render(); } }, "Claim"),
+        d.claimed ? el("span", { class: "ok" }, "✔") : el("button", { class: "btn btn-primary btn-sm", disabled: !done || undefined, onClick: () => { d.claimed = true; this._evCount("daily", 1); this._evXp(XP.daily); const got = this._reward(def.reward); this._save(); audioManager.play("achievement"); this._toastMsg(`Claimed: ${got}`); this._render(); } }, "Claim"),
       ]);
     }));
     const ms = el("div", { class: "ut-tasks" }, MILESTONES.map(m => {
@@ -751,6 +937,7 @@ export class UltimateSquadGame extends GameBase {
       class: "btn btn-primary", disabled: true, onClick: () => {
         s.owned = s.owned.filter(o => !chosen.has(o.u));
         s.sbc[c.id] = (s.sbc[c.id] || 0) + 1;
+        this._evXp(XP.sbc);
         s.packs.push(c.reward);
         this._save(); audioManager.play("achievement"); closeModal();
         this._toastMsg(`${c.name} complete: ${PACKS[c.reward].name}!`);
@@ -905,6 +1092,14 @@ export class UltimateSquadGame extends GameBase {
     s.stats.matches++; if (res === "w") s.stats.wins++; s.stats.goals += gf;
     this._bump("played", 1); if (res === "w") this._bump("won", 1); this._bump("goals", gf);
     if (ga === 0) this._bump("clean", 1);
+    const evInXi = this._xi().filter(p => p && p.type === "event").length;
+    this._evCount("played", 1); this._evCount("goals", gf);
+    if (res === "w") this._evCount("won", 1);
+    if (ga === 0) this._evCount("clean", 1);
+    if (res === "w" && gf - ga >= 3) this._evCount("bigWin", 1);
+    if (res === "w" && evInXi >= 3) this._evCount("evWin", 1);
+    const evXp = XP.match + (res === "w" ? XP.win : res === "d" ? XP.draw : 0) + gf * XP.goal;
+    this._evXp(evXp);
     if (chem >= 24) this._bump("chemGame", 1);
     s.history.push({ r: res, gf, ga, opp: opp.club.name, kind, div: s.div });
     if (s.history.length > 30) s.history.shift();

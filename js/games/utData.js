@@ -312,6 +312,40 @@ for (const [name, nat, pos] of LEGEND_NAMES) {
   });
 }
 
+// --- Event specials ---------------------------------------------------------
+// Each 14-day event has its own set of 24 rare special cards: upgraded
+// versions of real gold players from the base set, four of them headliners
+// with a bigger boost. Appended after everything else so no existing id
+// moves; drawn with their own seed so the base set never changes.
+export const EVENT_THEMES = [
+  { id: "winter", name: "Winter Stars", icon: "❄️", short: "WINTER", colors: ["#9fe8ff", "#2a6ad8", "#0b1f4a"] },
+  { id: "night", name: "Golden Night", icon: "🌙", short: "GOLDEN NIGHT", colors: ["#ffe08a", "#1a1a24", "#000000"] },
+  { id: "neon", name: "Neon Strikers", icon: "⚡", short: "NEON", colors: ["#ff4fd8", "#22e8ff", "#14062e"] },
+  { id: "fire", name: "Fire Kings", icon: "🔥", short: "FIRE", colors: ["#ffb347", "#e8361c", "#3a0a04"] },
+];
+{
+  const er = mulberry32(777001);
+  const eRI = (a, b) => a + Math.floor(er() * (b - a + 1));
+  for (const theme of EVENT_THEMES) {
+    const pool = players.filter(p => p.type === "base" && p.ovr >= 77);
+    const chosen = [];
+    // A spread of positions: two keepers, then the rest.
+    const want = ["GK", "GK", "CB", "CB", "CB", "LB", "RB", "CDM", "CM", "CM", "CAM", "CAM", "LM", "RM", "LW", "RW", "ST", "ST", "ST", "CB", "CM", "LW", "RW", "ST"];
+    for (const pos of want) {
+      const opts = pool.filter(p => p.pos === pos && !chosen.includes(p));
+      const pickP = opts.length ? opts[Math.floor(er() * opts.length)] : pool.filter(p => !chosen.includes(p))[0];
+      chosen.push(pickP);
+    }
+    chosen.forEach((b, k) => {
+      const headliner = k % 6 === 5;
+      const boost = headliner ? eRI(10, 12) : eRI(6, 9);
+      const stats = {};
+      for (const [key, v] of Object.entries(b.stats)) stats[key] = clamp(v + boost + eRI(-1, 2), 25, 99);
+      players.push({ ...b, id: players.length, base: b.id, type: "event", theme: theme.id, headliner, rare: true, tier: "gold", stats, ovr: Math.min(98, ovrOf(b.pos, stats)) });
+    });
+  }
+}
+
 export const PLAYERS = players;
 export const PLAYER_COUNT = players.length;
 
