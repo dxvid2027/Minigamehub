@@ -30,6 +30,7 @@ import {
   fits, chemistry, teamRating, sellValue,
 } from "./utData.js";
 import { cardEl, packEl } from "./utCards.js";
+import { online, rivalRank } from "./utOnline.js";
 import { currentEvent, timeLeft, eventCards, XP, PASS, LEVELS, XP_PER_LEVEL, ELITE_PRICE, CHALLENGES, EVENT_DAYS } from "./utEvent.js";
 
 // --- Packs -----------------------------------------------------------------
@@ -258,7 +259,7 @@ export class UltimateSquadGame extends GameBase {
     this._hud();
     this.hub.innerHTML = "";
     const ev = currentEvent();
-    const tabs = [["home", "🏟️", "Home"], ["event", ev.theme.icon, "Event"], ["squad", "📋", "Squad"], ["club", "🗂️", "Club"], ["store", "🛒", "Store"], ["tasks", "🎯", "Objectives"]];
+    const tabs = [["home", "🏟️", "Home"], ["online", "🌐", "Online"], ["event", ev.theme.icon, "Event"], ["squad", "📋", "Squad"], ["club", "🗂️", "Club"], ["store", "🛒", "Store"], ["tasks", "🎯", "Objectives"]];
     const evClaim = this._evClaimable();
     const claimable = this._claimableCount();
     const bar = el("div", { class: "ut-tabs" }, tabs.map(([id, ic, label]) => el("button", {
@@ -273,7 +274,7 @@ export class UltimateSquadGame extends GameBase {
     ]);
     const body = el("div", { class: "ut-body" });
     this.hub.append(head, bar, body);
-    ({ event: () => this._eventTab(body), home: () => this._home(body), squad: () => this._squad(body), club: () => this._club(body), store: () => this._storeTab(body), tasks: () => this._tasks(body) }[this.tab] || (() => this._home(body)))();
+    ({ online: () => this._onlineTab(body), event: () => this._eventTab(body), home: () => this._home(body), squad: () => this._squad(body), club: () => this._club(body), store: () => this._storeTab(body), tasks: () => this._tasks(body) }[this.tab] || (() => this._home(body)))();
   }
 
   // ------------------------------------------------------------- HOME ----
@@ -316,7 +317,7 @@ export class UltimateSquadGame extends GameBase {
         el("button", { class: "btn btn-ghost", disabled: filled < 11 || undefined, onClick: () => this._prematch("friendly") }, "Friendly"),
       ]),
       s.packs.length ? el("button", { class: "ut-packs-hint", onClick: () => { this.tab = "store"; this._render(); } }, `🎁 You have ${s.packs.length} unopened pack${s.packs.length > 1 ? "s" : ""} — open them`) : null,
-      s.history.length ? el("div", { class: "ut-hist" }, [el("div", { class: "ut-lbl" }, "Recent matches"), ...s.history.slice(-6).reverse().map(h => el("div", { class: `ut-hrow ${h.r}` }, [el("b", {}, h.r.toUpperCase()), el("span", {}, `${h.gf}–${h.ga} vs ${h.opp}`), el("small", {}, h.kind === "div" ? `Div ${h.div}` : "Friendly")]))]) : null,
+      s.history.length ? el("div", { class: "ut-hist" }, [el("div", { class: "ut-lbl" }, "Recent matches"), ...s.history.slice(-6).reverse().map(h => el("div", { class: `ut-hrow ${h.r}` }, [el("b", {}, h.r.toUpperCase()), el("span", {}, `${h.gf}–${h.ga} vs ${h.opp}`), el("small", {}, h.kind === "div" ? `Div ${h.div}` : h.kind === "online" ? "🌐 Online" : "Friendly")]))]) : null,
     );
   }
 
@@ -673,6 +674,156 @@ export class UltimateSquadGame extends GameBase {
     setTimeout(() => box.remove(), 2600);
   }
 
+  // ----------------------------------------------------------- ONLINE ----
+  /** Register once; the id and secret token live in your save. */
+  async _onlineAuth() {
+    const s = this._store();
+    if (s.online?.id && s.online?.token) return s.online;
+    const r = await online.register(s.club.name, s.club.kit);
+    s.online = { id: r.id, token: r.token, sr: r.sr };
+    this._save();
+    return s.online;
+  }
+
+  /** Upload the current XI so other players can face it. */
+  async _onlineSync() {
+    const s = this._store(), t = this._team();
+    const auth = await this._onlineAuth();
+    if (t.xi.filter(Boolean).length < 11) return null;
+    const r = await online.squad({ id: auth.id, token: auth.token }, {
+      name: s.club.name, kit: s.club.kit, formation: s.squad.formation, xi: t.xi.map(p => p.id), rating: t.rating, chem: t.chem.total,
+    });
+    if (r.name && r.name !== s.club.name) { s.club.name = r.name; this._save(); }
+    return r;
+  }
+
+  _onlineTab(body) {
+    const s = this._store(), t = this._team();
+    const status = el("div", { class: "ut-online-card" }, [el("div", { class: "ut-note" }, "Connecting…")]);
+    const board = el("div", { class: "ut-lb" });
+    const filled = t.xi.filter(Boolean).length === 11;
+    put(body,
+      el("div", { class: "ut-online-intro" }, [
+        el("b", {}, "🌐 Online Rivals"),
+        el("span", {}, "Play against the real squads of other players. Your own team is online too — others can challenge it while you're away. Wins raise your rivals rating."),
+      ]),
+      status,
+      el("div", { class: "ut-play" }, [
+        el("button", { class: "btn btn-primary btn-lg", disabled: !filled || undefined, onClick: () => this._onlineFind() }, "🔎 Find an opponent"),
+      ]),
+      !filled ? el("p", { class: "ut-warn" }, "Fill all 11 positions in your squad to play online.") : null,
+      el("div", { class: "ut-lbl" }, "Leaderboard · top 50"),
+      board,
+    );
+    const fail = (e) => {
+      status.innerHTML = "";
+      status.append(el("div", { class: "ut-note" }, e?.code === "offline"
+        ? "Online play isn't reachable right now. It needs the deployed site (or `npm run dev` locally) and an internet connection."
+        : `Online error: ${e?.message || e}`), el("button", { class: "btn btn-ghost btn-sm", onClick: () => this._render() }, "Retry"));
+    };
+    (async () => {
+      try {
+        await this._onlineSync();
+        const auth = this._store().online;
+        const [me, lb] = await Promise.all([online.me(auth), online.leaderboard()]);
+        s.online.sr = me.sr; this._save();
+        const rk = rivalRank(me.sr);
+        status.innerHTML = "";
+        status.append(
+          el("div", { class: "ut-online-rank" }, [el("span", { class: "ic" }, rk.icon), el("div", {}, [el("b", {}, `${rk.name} · ${me.sr}`), el("small", {}, `#${me.rank} of ${me.total} clubs`)])]),
+          el("div", { class: "ut-online-rec" }, [
+            el("span", {}, [el("small", {}, "YOUR GAMES"), el("b", {}, `${me.w}W ${me.d}D ${me.l}L`)]),
+            el("span", {}, [el("small", {}, "WHEN OTHERS PLAYED YOU"), el("b", {}, `${me.defw}W ${me.defd}D ${me.defl}L`)]),
+            el("span", {}, [el("small", {}, "SQUAD ONLINE"), el("b", {}, `${me.rating} · ${me.formation}`)]),
+          ]),
+        );
+        board.innerHTML = "";
+        lb.top.forEach((r, i) => {
+          const mine = r.id === auth.id;
+          board.appendChild(el("div", { class: `ut-lb-row${mine ? " me" : ""}` }, [
+            el("b", { class: "pos" }, String(i + 1)),
+            el("img", { src: badgeURL(this._clubTeam(r.name, r.kit, `on:${r.id}:${r.kit}`)), alt: "" }),
+            el("span", { class: "nm" }, r.name),
+            el("small", {}, `${r.w}W ${r.d}D ${r.l}L · ${r.rating}`),
+            el("b", { class: "sr" }, `${rivalRank(r.sr).icon} ${r.sr}`),
+          ]));
+        });
+        if (!lb.top.length) board.appendChild(el("p", { class: "ut-note" }, "No clubs yet — you're the first!"));
+      } catch (e) { fail(e); }
+    })();
+  }
+
+  async _onlineFind() {
+    const s = this._store();
+    try {
+      await this._onlineSync();
+      const r = await online.find(s.online);
+      let opp;
+      if (r.opp) {
+        const xi = r.opp.xi.map(pid => PLAYERS[pid]).filter(Boolean);
+        if (xi.length !== 11) throw new Error("That squad couldn't be loaded — try again.");
+        const club = this._clubTeam(r.opp.name, r.opp.kit, `on:${r.opp.id}:${r.opp.kit}`);
+        opp = { club, xi, form: r.opp.formation, rating: r.opp.rating, sr: r.opp.sr, human: true, record: `${r.opp.w}W ${r.opp.d}D ${r.opp.l}L` };
+      } else {
+        // Nobody else online at your level yet: a house rival with a squad like yours.
+        const o = this._opponent("friendly");
+        opp = { ...o, club: { ...o.club, name: `${o.club.name} (bot)` }, sr: r.botSr, human: false };
+      }
+      this.pending = { kind: "online", opp, ticket: r.ticket };
+      this._prematchOnline();
+    } catch (e) {
+      this._toastMsg(e?.code === "offline" ? "Online isn't reachable right now." : `Online error: ${e.message}`);
+    }
+  }
+
+  _prematchOnline() {
+    const s = this._store(), t = this._team();
+    const { opp } = this.pending;
+    s.len ??= 5;
+    const lens = [[3, "3 min"], [5, "5 min"], [8, "8 min"]];
+    const lenSel = el("div", { class: "ut-seg" }, lens.map(([m, l]) => el("button", { class: s.len === m ? "on" : "", onClick: (e) => { s.len = m; [...e.target.parentNode.children].forEach(b => b.classList.toggle("on", b === e.target)); } }, l)));
+    const xiRow = el("div", { class: "ut-xi-row" }, [...opp.xi].sort((a, b) => b.ovr - a.ovr).map(p => cardEl(p, "sm")));
+    const side = (name, line1, crest) => el("div", { class: "ut-vs-side" }, [el("img", { src: crest, alt: "" }), el("b", {}, name), el("span", {}, line1)]);
+    const myRk = rivalRank(s.online?.sr || 1000), opRk = rivalRank(opp.sr);
+    openModal({
+      title: opp.human ? "🌐 Online Rivals" : "🌐 Online Rivals · house rival",
+      bodyNode: el("div", { class: "ut-vs" }, [
+        el("div", { class: "ut-vs-row" }, [
+          side(s.club.name, `${myRk.icon} ${s.online?.sr || 1000} · Rating ${t.rating}`, badgeURL(this._userTeam(t).team)),
+          el("b", { class: "ut-vs-v" }, "VS"),
+          side(opp.club.name, `${opRk.icon} ${opp.sr} · Rating ${opp.rating}${opp.record ? ` · ${opp.record}` : ""}`, badgeURL(opp.club)),
+        ]),
+        el("div", { class: "ut-lbl" }, `Their XI · ${opp.form}`), xiRow,
+        el("p", { class: "ut-note" }, opp.human ? "This is another player's real squad, controlled by the AI. Your result changes your rivals rating." : "No other club near your rating is around yet, so a house rival steps in. It still counts for your rating."),
+        el("div", { class: "ut-lbl" }, "Match length"), lenSel,
+      ]),
+      footerNode: el("div", { class: "modal-foot" }, [
+        el("button", { class: "btn btn-ghost", onClick: () => { closeModal(); this._simulate(); } }, "Simulate"),
+        el("button", { class: "btn btn-primary", onClick: () => { closeModal(); this._kickoff(); } }, "⚽ Play"),
+      ]),
+    });
+  }
+
+  async _reportOnline(gf, ga) {
+    const s = this._store();
+    const ticket = this.pending?.ticket;
+    const show = (text, cls = "") => { const n = document.querySelector(".ut-online-res"); if (n) { n.textContent = text; n.className = `ut-online-res ${cls}`; } };
+    // A simulated result can come back faster than the server accepts one.
+    await new Promise(r => setTimeout(r, 3200));
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const r = await online.result(s.online, ticket, gf, ga);
+        s.online.sr = r.sr; this._save();
+        show(`🌐 Rivals rating ${r.delta >= 0 ? "+" : ""}${r.delta} → ${r.sr} · ${rivalRank(r.sr).icon} ${rivalRank(r.sr).name} · rank #${r.rank}`, r.delta >= 0 ? "up" : "down");
+        return;
+      } catch (e) {
+        if (e.code === "too_fast") { await new Promise(res => setTimeout(res, 1500)); continue; }
+        show(e.code === "offline" ? "🌐 Couldn't reach the server — this result wasn't counted online." : `🌐 Result not counted (${e.message}).`, "down");
+        return;
+      }
+    }
+  }
+
   // ------------------------------------------------------------ EVENT ----
   /** This event's progress, reset when a new 14-day event begins. */
   _event() {
@@ -1005,11 +1156,16 @@ export class UltimateSquadGame extends GameBase {
   }
 
   /** Our team as the match engine wants it, with each player's own stats. */
+  /** A club identity (kit, crest) for a name and one of the six kits. */
+  _clubTeam(name, kitIdx, key) {
+    const k = KITS[kitIdx] || KITS[0];
+    const id = name.replace(/[^A-Za-z]/g, "").slice(0, 3).toUpperCase() || "FC";
+    return { kind: "club", id, key: key || `you:${id}:${kitIdx}`, name, home: { shirt: k.shirt, trim: k.trim, shorts: k.trim, socks: k.shirt, pattern: "sleeves" }, away: { shirt: k.trim, trim: k.shirt, shorts: k.shirt, socks: k.trim, pattern: "solid" }, crest: [k.shirt, k.trim, "#141824"] };
+  }
+
   _userTeam(t = this._team()) {
     const s = this._store();
-    const k = KITS[s.club.kit] || KITS[0];
-    const id = s.club.name.replace(/[^A-Za-z]/g, "").slice(0, 3).toUpperCase() || "YOU";
-    const team = { kind: "club", id, name: s.club.name, r: t.rating, home: { shirt: k.shirt, trim: k.trim, shorts: k.trim, socks: k.shirt, pattern: "sleeves" }, away: { shirt: k.trim, trim: k.shirt, shorts: k.shirt, socks: k.trim, pattern: "solid" }, crest: [k.shirt, k.trim, "#141824"] };
+    const team = { ...this._clubTeam(s.club.name, s.club.kit), r: t.rating };
     team.lineup = this._lineup(s.squad.formation, t.xi, t.chem.per);
     return { team, t };
   }
@@ -1052,7 +1208,7 @@ export class UltimateSquadGame extends GameBase {
     this.pending.chem = t.chem.total;
     this.match = new Match({
       user, cpu, userKit: uk, cpuKit: ck, userHome: true, minutes: s.len || 5, difficulty: "Pro", input: this.input,
-      label: this.pending.kind === "div" ? `Division ${s.div}` : "Friendly",
+      label: this.pending.kind === "div" ? `Division ${s.div}` : this.pending.kind === "online" ? "Online Rivals" : "Friendly",
     });
     this._setMode("match");
   }
@@ -1083,9 +1239,9 @@ export class UltimateSquadGame extends GameBase {
     const s = this._store();
     const { kind, opp, chem } = this.pending;
     const res = gf > ga ? "w" : gf === ga ? "d" : "l";
-    const high = kind === "div" && s.div <= 5;
+    const high = (kind === "div" && s.div <= 5) || (kind === "online" && (s.online?.sr || 0) >= 1150);
     const pack = res === "w" ? (high ? "premium" : "gold") : res === "d" ? (high ? "gold" : "silver") : (high ? "silver" : "bronze");
-    const base = kind === "div" ? 300 + (DIVS - s.div) * 90 : 150;
+    const base = kind === "div" ? 300 + (DIVS - s.div) * 90 : kind === "online" ? 450 : 150;
     const coins = Math.round(base * (res === "w" ? 1 : res === "d" ? 0.6 : 0.35) * (played ? 1 : 0.7)) + gf * 40;
     s.coins += coins;
     s.packs.push(pack);
@@ -1102,6 +1258,7 @@ export class UltimateSquadGame extends GameBase {
     this._evXp(evXp);
     if (chem >= 24) this._bump("chemGame", 1);
     s.history.push({ r: res, gf, ga, opp: opp.club.name, kind, div: s.div });
+    if (kind === "online") this._reportOnline(gf, ga);
     if (s.history.length > 30) s.history.shift();
     let seasonMsg = null;
     if (kind === "div") {
@@ -1133,6 +1290,7 @@ export class UltimateSquadGame extends GameBase {
           el("div", {}, [el("b", {}, PACKS[pack].name), el("span", {}, `◉ ${formatNumber(coins)}`)]),
         ]),
         seasonMsg ? el("div", { class: "ut-season-msg" }, seasonMsg) : null,
+        kind === "online" ? el("div", { class: "ut-online-res" }, "🌐 Updating your rivals rating…") : null,
       ]),
       footerNode: el("div", { class: "modal-foot" }, [
         el("button", { class: "btn btn-ghost", onClick: () => closeModal() }, "Later"),

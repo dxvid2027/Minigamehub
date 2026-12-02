@@ -1258,3 +1258,28 @@ em.up { color: var(--accent-good, #2ee6a6); } em.down { color: var(--text-3); }
 .ut-pickrow .utc:hover { transform: translateY(-6px) scale(1.03); }
 @media (max-width: 560px) { .ut-pickrow .utc.lg { --w: 104px; } }
 .ut-body > * { flex-shrink: 0; }
+
+/* ---------- Ultimate Squad: online rivals ---------- */
+.ut-online-intro { display: flex; flex-direction: column; gap: 4px; padding: 12px; border-radius: 14px; background: linear-gradient(135deg, #22d3ee33, #9a5ae833); border: 1px solid #22d3ee55; font-size: .8rem; color: #d6e6ff; }
+.ut-online-intro b { font: 900 1.1rem Sora, Inter; color: #fff; }
+.ut-online-card { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; border-radius: 12px; background: #ffffff0a; border: 1px solid #ffffff14; }
+.ut-online-rank { display: flex; align-items: center; gap: 10px; }
+.ut-online-rank .ic { font-size: 2rem; }
+.ut-online-rank b { font: 900 1.15rem Sora; display: block; }
+.ut-online-rank small { color: #9aa8cc; }
+.ut-online-rec { display: flex; gap: 8px; flex-wrap: wrap; }
+.ut-online-rec span { display: flex; flex-direction: column; padding: 5px 10px; border-radius: 8px; background: #ffffff0c; font-size: .8rem; }
+.ut-online-rec small { font-size: .55rem; color: #8ea2d6; font-weight: 800; letter-spacing: .06em; }
+.ut-lb { display: flex; flex-direction: column; gap: 3px; }
+.ut-lb-row { display: grid; grid-template-columns: 26px 22px 1fr auto auto; gap: 8px; align-items: center; padding: 5px 8px; border-radius: 8px; background: #ffffff08; font-size: .78rem; }
+.ut-lb-row img { height: 20px; }
+.ut-lb-row .pos { text-align: center; color: #8ea2d6; }
+.ut-lb-row .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 700; }
+.ut-lb-row small { color: #9aa8cc; }
+.ut-lb-row .sr { color: #ffd76a; }
+.ut-lb-row.me { background: #22d3ee26; border: 1px solid #22d3ee88; }
+.ut-lb-row:nth-child(1) .pos { color: #ffd76a; } .ut-lb-row:nth-child(2) .pos { color: #e0e6f0; } .ut-lb-row:nth-child(3) .pos { color: #e0a070; }
+@media (max-width: 560px) { .ut-lb-row { grid-template-columns: 22px 20px 1fr auto; } .ut-lb-row small { display: none; } }
+.ut-xi-row { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 4px; }
+.ut-online-res { font-weight: 800; font-size: .85rem; padding: 6px 10px; border-radius: 8px; background: #ffffff10; }
+.ut-online-res.up { background: #2ee6a626; color: #8ff5cc; } .ut-online-res.down { background: #ff547026; color: #ffb0bd; }

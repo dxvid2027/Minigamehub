@@ -1,7 +1,7 @@
 {
   // Cloudflare Workers deployment (Workers Static Assets).
-  // MegaPlay Hub is a fully static, dependency-free SPA, so it deploys as an
-  // assets-only Worker — no server-side script required.
+  // MegaPlay Hub is a static, dependency-free SPA served from Workers Static
+  // Assets. A small script (worker/index.js) answers /api/* for online play.
   //
   //   npm run build     → copies the site into ./dist
   //   npm run dev       → local preview on the Workers runtime
@@ -11,12 +11,23 @@
   // files, so repo internals (.git, node_modules, configs) are never uploaded.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "megaplay-hub",
+  "main": "worker/index.js",
   "compatibility_date": "2026-08-01",
   "assets": {
     "directory": "./dist",
+    "binding": "ASSETS",
+    // Only the online API runs the script; every page and file is served
+    // straight from the assets, exactly as before.
+    "run_worker_first": ["/api/*"],
     // Hash-based routing means every deep link resolves through index.html.
     "not_found_handling": "single-page-application"
   },
+  // Online play (Ultimate Squad rivals): one SQLite-backed Durable Object.
+  // Available on the Workers Free plan; created automatically on deploy.
+  "durable_objects": {
+    "bindings": [{ "name": "UT_LEAGUE", "class_name": "UTLeague" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UTLeague"] }],
   "observability": {
     "enabled": true
   }
