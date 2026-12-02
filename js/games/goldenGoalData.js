@@ -121,7 +121,8 @@ export const CLUBS = [
 ];
 
 export const TEAMS = Object.fromEntries([...NATIONS, ...CLUBS].map(t => [t.kind + ":" + t.id, t]));
-export const teamKey = (t) => t.kind + ":" + t.id;
+// A team may carry its own cache key (online clubs share initials but not crests).
+export const teamKey = (t) => t.key || (t.kind + ":" + t.id);
 export const getTeam = (key) => TEAMS[key];
 
 /** Goalkeepers wear something nobody else on the pitch does. */
