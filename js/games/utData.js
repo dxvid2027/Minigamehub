@@ -1,18 +1,22 @@
 // ==========================================================================
 // Ultimate Squad — the player database.
 //
-// 660 fictional footballers, generated once from a fixed seed so every
-// player keeps the same id, name, face and stats on every device and every
-// visit: 600 regular cards from bronze to gold, 30 in-form upgrades of the
-// best of them, and 30 legends. Nations are real (flags come from the Golden
-// Goal data); leagues, clubs and every person are made up.
+// Real footballers from the 2025/26 season (utRoster.js), their real clubs
+// and leagues, plus retired legends. Ratings are our own estimates; stats
+// are generated around each rating from a seed made of the player's name,
+// so every player keeps the same card on every device. Faces and crests are
+// drawn procedurally. On top of the regular cards: 40 in-form upgrades and
+// 24 special cards for each 14-day event.
 //
 // A player:
 //   { id, name, short, nation, league, club, pos, alt[], ovr, tier, rare,
-//     type: "base" | "inform" | "legend", stats{…}, gk, age, foot, wf, sm, face{…} }
+//     type: "base" | "inform" | "legend" | "event", stats{…}, gk, age, foot, wf, sm, face{…} }
 // Outfield stats are PAC SHO PAS DRI DEF PHY; keepers have DIV HAN KIC REF SPD POS.
 // ==========================================================================
-import { NATIONS } from "./goldenGoalData.js";
+import { NATIONS, CLUBS as GG_CLUBS } from "./goldenGoalData.js";
+import { REAL_LEAGUES, REAL_CLUBS, EXTRA_NATIONS, REAL_PLAYERS, REAL_LEGENDS } from "./utRoster.js";
+
+export const DATA_VERSION = 2;           // 1 = the old fictional set
 
 // --- Seeded randomness ----------------------------------------------------
 function mulberry32(a) {
@@ -23,7 +27,10 @@ function mulberry32(a) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-const rng = mulberry32(20261202);
+function hash(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+// One generator, reseeded per player so a card never depends on list order.
+let rng = mulberry32(20261202);
+const seed = (s) => { rng = mulberry32(typeof s === "number" ? s : hash(s)); };
 const R = () => rng();
 const RI = (a, b) => a + Math.floor(R() * (b - a + 1));
 const pick = (arr) => arr[Math.floor(R() * arr.length)];
@@ -31,114 +38,17 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const gauss = () => { let u = 0, v = 0; while (!u) u = R(); while (!v) v = R(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
 const kit = (shirt, trim, shorts, socks, pattern = "solid") => ({ shirt, trim, shorts, socks, pattern });
 
-// --- Leagues and clubs (all fictional) -------------------------------------
-export const LEAGUES = [
-  { id: "PCL", name: "Premier Crown League", short: "Crown", home: ["ENG", "SCO"], color: "#3d195b" },
-  { id: "LSO", name: "Liga del Sol", short: "Sol", home: ["ESP", "ARG", "URU", "COL", "MEX"], color: "#ee8707" },
-  { id: "BAL", name: "Alpen Bundesliga", short: "Alpen", home: ["GER", "AUT", "SUI"], color: "#d20515" },
-  { id: "SAU", name: "Serie Aurea", short: "Aurea", home: ["ITA", "CRO"], color: "#008fd7" },
-  { id: "LAZ", name: "Ligue Azur", short: "Azur", home: ["FRA", "BEL", "SEN", "MAR", "CIV", "ALG"], color: "#1b2c5c" },
-  { id: "EER", name: "Eredivisie Nord", short: "Nord", home: ["NED", "DEN", "NOR", "BEL"], color: "#f36c21" },
-  { id: "ROW", name: "World Champions League", short: "World", home: ["BRA", "POR", "USA", "JPN", "KOR", "KSA", "TUR"], color: "#2a9d8f" },
-];
-
-const C = (id, name, league, shirt, trim, pattern = "solid", shorts = null) =>
-  ({ id, name, league, kind: "club", home: kit(shirt, trim, shorts || shirt, shirt, pattern), away: kit(trim, shirt, trim, trim), crest: [shirt, trim, "#141824"] });
-
-export const CLUBS = [
-  // Premier Crown League
-  C("NBU", "Northbridge United", "PCL", "#c8102e", "#ffffff"),
-  C("RVH", "Ravenhall FC", "PCL", "#1c2c5b", "#6cabdd", "sleeves"),
-  C("KSC", "Kingsport City", "PCL", "#6cabdd", "#ffffff"),
-  C("ASR", "Ashford Rovers", "PCL", "#0b5a2a", "#ffffff", "hoops"),
-  C("WMA", "Westmoor Athletic", "PCL", "#7a263a", "#9fd5ff", "sleeves"),
-  C("HLT", "Harlow Town", "PCL", "#ffffff", "#132257"),
-  C("BRF", "Blackfen Rangers", "PCL", "#111111", "#ffd400", "stripes"),
-  // Liga del Sol
-  C("SCF", "Sol de Castilla", "LSO", "#ffffff", "#d4a017"),
-  C("BRC", "Brisa Catalana", "LSO", "#a50044", "#004d98", "stripes"),
-  C("ADM", "Atlético del Monte", "LSO", "#cb3524", "#ffffff", "stripes"),
-  C("VLC", "Valle Verde CF", "LSO", "#0b8a4a", "#ffffff"),
-  C("SEV", "Sevilla Dorada", "LSO", "#ffffff", "#d81e05", "band"),
-  C("RCN", "Real Costa Norte", "LSO", "#00529f", "#ffffff"),
-  C("PBL", "Pueblo Blanco", "LSO", "#f2e6c9", "#5a2a82"),
-  // Alpen Bundesliga
-  C("FCB", "FC Brennhalle", "BAL", "#dc052d", "#ffffff"),
-  C("BVR", "Borussia Valdrich", "BAL", "#fde100", "#111111"),
-  C("RBL", "Rotblitz Leipzhof", "BAL", "#ffffff", "#dd0741", "sash"),
-  C("SGW", "SG Wolfsried", "BAL", "#65b32e", "#ffffff"),
-  C("ENF", "Eintracht Nordfels", "BAL", "#e1000f", "#111111", "halves"),
-  C("VFS", "VfS Steinbach", "BAL", "#ffffff", "#c8102e", "band"),
-  C("SVA", "SV Alpenrot", "BAL", "#8b0000", "#ffffff"),
-  // Serie Aurea
-  C("INV", "Inter Ventura", "SAU", "#0068a8", "#111111", "stripes"),
-  C("ACV", "AC Vellano", "SAU", "#fb090b", "#111111", "stripes"),
-  C("JVN", "Juventa Nera", "SAU", "#ffffff", "#111111", "stripes"),
-  C("ASL", "AS Lumino", "SAU", "#8e1f2f", "#f0bc42"),
-  C("NPC", "Napoli Costa", "SAU", "#12a0d7", "#ffffff"),
-  C("FRZ", "Fiorenza Viola", "SAU", "#5a2a82", "#ffffff"),
-  C("ATB", "Atalanta Bergio", "SAU", "#1e71b8", "#111111", "stripes"),
-  // Ligue Azur
-  C("PSR", "Paris Saint-Rémy", "LAZ", "#004170", "#da291c", "band"),
-  C("OMS", "Olympique Massel", "LAZ", "#2faee0", "#ffffff"),
-  C("LYN", "Lyonnais Rhône", "LAZ", "#ffffff", "#da291c", "sash"),
-  C("MNC", "Monacor FC", "LAZ", "#e51b22", "#ffffff", "halves"),
-  C("LLS", "Lille Septentrion", "LAZ", "#e01e13", "#20325f"),
-  C("NCE", "Nice Riviera", "LAZ", "#c8102e", "#111111", "stripes"),
-  // Eredivisie Nord
-  C("AJX", "Amstelveld", "EER", "#ffffff", "#d2122e", "band"),
-  C("PVS", "Peelvaart SV", "EER", "#ed1c24", "#ffffff", "stripes"),
-  C("FYN", "Feyenhaven", "EER", "#ed1c24", "#ffffff", "halves"),
-  C("FCK", "FC Kobenholm", "EER", "#ffffff", "#0a2c5c"),
-  C("ROS", "Rosen Bergvik", "EER", "#ffffff", "#111111", "sleeves"),
-  C("TWS", "Twente Stad", "EER", "#e2001a", "#ffffff"),
-  // World Champions League
-  C("RRB", "Rio Rubro", "ROW", "#c8102e", "#111111", "hoops"),
-  C("SPP", "São Pedro FC", "ROW", "#ffffff", "#c8102e", "band"),
-  C("LUS", "Lusitânia SC", "ROW", "#e10600", "#ffffff"),
-  C("LAC", "LA Comets", "ROW", "#00245d", "#ffd200"),
-  C("TKY", "Tokyo Kaze", "ROW", "#0047ab", "#e60012"),
-  C("ANJ", "Al Najm", "ROW", "#ffd100", "#002f6c"),
-  C("GYZ", "Galata Yıldız", "ROW", "#a90432", "#fdb912", "halves"),
-];
+// --- Leagues, clubs and nations --------------------------------------------
+export const LEAGUES = REAL_LEAGUES;
+// Clubs Golden Goal also has keep its exact object (same crest, same cache key).
+const GG_BY_ID = Object.fromEntries(GG_CLUBS.map(c => [c.id, c]));
+export const CLUBS = REAL_CLUBS.map(c => (GG_BY_ID[c.id] ? { ...GG_BY_ID[c.id], league: c.league } : c));
 export const LEGEND_CLUB = { id: "LGD", name: "Legends", league: "LGD", kind: "club", home: kit("#f5e6b8", "#a8842c", "#f5e6b8", "#f5e6b8"), away: kit("#a8842c", "#f5e6b8", "#a8842c", "#a8842c"), crest: ["#f5e6b8", "#a8842c", "#141824"] };
 export const CLUB_BY_ID = Object.fromEntries([...CLUBS, LEGEND_CLUB].map(c => [c.id, c]));
 export const LEAGUE_BY_ID = Object.fromEntries([...LEAGUES, { id: "LGD", name: "Legends", short: "Legends", color: "#a8842c" }].map(l => [l.id, l]));
-export const NATION_BY_ID = Object.fromEntries(NATIONS.map(n => [n.id, n]));
+export const NATION_BY_ID = Object.fromEntries([...NATIONS, ...EXTRA_NATIONS.map(n => ({ ...n, kind: "nation" }))].map(n => [n.id, n]));
 
-// --- Names (generic first and last names by language area) -----------------
-const NAMES = {
-  en: [["Jack", "Harry", "Oliver", "Mason", "Lewis", "Callum", "Ryan", "Jamie", "Connor", "Ben", "Tom", "Kyle", "Owen", "Reece", "Liam", "Dylan", "Ethan", "Nathan", "Joe", "Aaron"],
-       ["Whitmore", "Hughes", "Fletcher", "Barnes", "Holloway", "Pritchard", "Mercer", "Ashworth", "Kendall", "Rowe", "Thornton", "Bradley", "Lockwood", "Whitaker", "Carver", "Doyle", "Marlow", "Farrell", "Stanton", "Hale", "Crane", "Bishop", "Garner", "Pearce"]],
-  es: [["Pablo", "Diego", "Álvaro", "Sergio", "Javier", "Marcos", "Hugo", "Íñigo", "Rubén", "Adrián", "Mateo", "Lucas", "Daniel", "Rodrigo", "Unai", "Gonzalo", "Nicolás", "Tomás", "Santiago", "Emilio"],
-       ["Garcés", "Morales", "Navarro", "Ortega", "Delgado", "Serrano", "Romero", "Castillo", "Herrera", "Vidal", "Molina", "Cabrera", "Ibáñez", "Fuentes", "Paredes", "Rivas", "Soler", "Medina", "Vega", "Aguirre", "Montes", "Salinas"]],
-  pt: [["João", "Pedro", "Rafael", "Gabriel", "Tales", "Bruno", "Duarte", "Vinícius", "Matheus", "Lucas", "Caio", "Felipe", "Rodrigo", "André", "Tiago", "Gonçalo", "Henrique", "Igor", "Murilo", "Renan"],
-       ["Silva", "Santos", "Oliveira", "Souza", "Ferreira", "Costa", "Ribeiro", "Almeida", "Carvalho", "Teixeira", "Moura", "Peixoto", "Barros", "Nunes", "Cardoso", "Lopes", "Rocha", "Freitas", "Machado", "Correia"]],
-  de: [["Lukas", "Felix", "Jonas", "Leon", "Niklas", "Florian", "Tobias", "Maximilian", "Julian", "Moritz", "Paul", "Fabian", "Simon", "Dominik", "Jannik", "Marco", "Kevin", "Timo", "Lars", "Matthias"],
-       ["Müller", "Schneider", "Fischer", "Weber", "Becker", "Hoffmann", "Krüger", "Brandl", "Vogel", "Lehmann", "Hartmann", "Wolf", "Schröder", "Neumann", "Kessler", "Baumann", "Frank", "Zimmer", "Brenner", "Haas"]],
-  fr: [["Lucas", "Hugo", "Théo", "Antoine", "Kylian", "Maxime", "Clément", "Enzo", "Mathis", "Romain", "Baptiste", "Nathan", "Julien", "Adrien", "Yanis", "Léo", "Jules", "Rayan", "Malo", "Corentin"],
-       ["Martin", "Bernard", "Dubois", "Lefèvre", "Moreau", "Laurent", "Girard", "Rousseau", "Fournier", "Mercier", "Blanc", "Garnier", "Chevalier", "Faure", "Lemaire", "Perrin", "Gauthier", "Robin", "Masson", "Picard"]],
-  it: [["Marco", "Luca", "Federico", "Alessandro", "Lorenzo", "Matteo", "Davide", "Simone", "Andrea", "Giacomo", "Riccardo", "Nicolò", "Stefano", "Gianluca", "Fabio", "Tommaso", "Pietro", "Edoardo", "Samuele", "Leonardo"],
-       ["Rossi", "Ferrari", "Bianchi", "Romano", "Colombo", "Ricci", "Marino", "Greco", "Bruno", "Gallo", "Conti", "De Luca", "Mancini", "Lombardi", "Moretti", "Barbieri", "Fontana", "Santoro", "Mariani", "Rinaldi"]],
-  nl: [["Daan", "Sem", "Milan", "Luuk", "Thijs", "Jesse", "Bram", "Ruben", "Stijn", "Joep", "Mats", "Niels", "Teun", "Jasper", "Koen", "Wout", "Sander", "Bas", "Rick", "Tim"],
-       ["de Vries", "van Dalen", "Bakker", "Jansen", "Visser", "Smit", "Meijer", "de Boer", "Mulder", "de Groot", "Bos", "Vos", "Peters", "Hendriks", "van Leeuwen", "Dekker", "Brouwer", "de Wit", "Dijkstra", "Kok"]],
-  nord: [["Erik", "Magnus", "Oskar", "Anders", "Kasper", "Mikkel", "Sander", "Jonas", "Emil", "Henrik", "Viktor", "Rasmus", "Nils", "Aksel", "Sindre", "Mads", "Tobias", "Kristian", "Elias", "Jesper"],
-         ["Hansen", "Johansen", "Nielsen", "Larsen", "Andersen", "Pedersen", "Kristiansen", "Lund", "Berg", "Holm", "Dahl", "Strand", "Esbensen", "Lindqvist", "Halvorsen", "Moe", "Bakke", "Solberg", "Haugen", "Vik"]],
-  slav: [["Luka", "Ivan", "Marko", "Josip", "Mateo", "Ante", "Filip", "Tomáš", "Jakub", "Petr", "Ondřej", "Dario", "Nikola", "Stefan", "Mario", "Domagoj", "Lukáš", "Martin", "Karlo", "Borna"],
-         ["Horvat", "Kovačević", "Babić", "Marić", "Jurić", "Novak", "Knežević", "Vuković", "Dvořák", "Svoboda", "Novotný", "Černý", "Procházka", "Kovač", "Perić", "Pavlović", "Šimić", "Radić", "Matić", "Grgić"]],
-  tr: [["Emre", "Berk", "Alp", "Kerem", "Mert", "Ozan", "Yusuf", "Cenk", "Hakan", "Tolga", "Okay", "Ferdi", "Kaan", "Orkun", "Salih", "Umut", "Efe", "Berkay", "Volkan", "Doğan"],
-       ["Yılmaz", "Kaya", "Demir", "Şahin", "Çelik", "Aydın", "Öztürk", "Arslan", "Doğan", "Kılıç", "Aslan", "Polat", "Kurt", "Özdemir", "Koç", "Çakır", "Erdem", "Gürel", "Aksoy", "Tekin"]],
-  ar: [["Youssef", "Hakim", "Adil", "Sofiane", "Karim", "Rachid", "Omar", "Mehdi", "Amine", "Ilias", "Bilal", "Nabil", "Hamza", "Ayoub", "Salem", "Fahad", "Ali", "Mohamed", "Tarek", "Walid"],
-       ["El Amrani", "Benali", "Haddad", "Mansouri", "Bouzid", "Saidi", "Rahmani", "Khalil", "Nasser", "Belkacem", "Zerrouki", "Hamdi", "Ouali", "Chakir", "Aziz", "Farouk", "Al-Harbi", "Al-Qahtani", "Mernissi", "Bennani"]],
-  waf: [["Babacar", "Ousmane", "Mamadou", "Moussa", "Ibrahima", "Souleymane", "Kofi", "Yannick", "Arnaud", "Christian", "Kwame", "Mohammed", "Abdul", "Yaw", "Amadou", "Cheikh", "Lamine", "Pape", "Nicolas", "Simon"],
-        ["Diallo", "Traoré", "Koné", "Ndiaye", "Sarr", "Touré", "Cissé", "Mendy", "Kouassi", "Bamba", "Mensah", "Boateng", "Owusu", "Asante", "Gueye", "Diop", "Fofana", "Sangaré", "Konaté", "Yeboah"]],
-  jp: [["Takeshi", "Daichi", "Kenta", "Ryota", "Shun", "Yuki", "Naoki", "Kou", "Hiroki", "Yuto", "Kazuki", "Shogo", "Keito", "Ren", "Sota", "Haruto", "Tatsuya", "Masaki", "Koji", "Riku"],
-       ["Tanaka", "Suzuki", "Takahashi", "Watanabe", "Ito", "Yamamoto", "Nakamura", "Kobayashi", "Kato", "Yoshida", "Yamada", "Sasaki", "Matsumoto", "Inoue", "Kimura", "Hayashi", "Shimizu", "Mori", "Ikeda", "Hashimoto"]],
-  kr: [["Min-ho", "Joon-young", "Seo-jun", "Ha-jun", "Do-yun", "Ye-jun", "Si-woo", "Ju-won", "Eun-woo", "Ji-hoon", "Tae-yang", "Tae-hwan", "Jun-ho", "Dong-hyun", "Sang-ho", "Hyun-woo", "Chang-min", "Jin-woo", "Kyung-soo", "Woo-jin"],
-       ["Kim", "Lee", "Park", "Choi", "Jung", "Kang", "Cho", "Yoon", "Jang", "Lim", "Han", "Oh", "Seo", "Shin", "Kwon", "Hwang", "Ahn", "Song", "Hong", "Jeon"]],
-  ir: [["Mehdi", "Kian", "Alireza", "Saman", "Ehsan", "Milad", "Ali", "Reza", "Hossein", "Majid", "Omid", "Karim", "Saeid", "Amir", "Morteza", "Ramin", "Vahid", "Shoja", "Payam", "Arash"],
-       ["Tavakoli", "Ghaffari", "Karimi", "Rezaei", "Hosseini", "Mohammadi", "Ahmadi", "Jafari", "Ghasemi", "Moradi", "Sadeghi", "Najafi", "Kazemi", "Rostami", "Bagheri", "Shirazi", "Tehrani", "Farahani", "Kermani", "Amiri"]],
-};
+// Which face pool a nation draws from (skin and hair tones).
 const POOL_OF = {
   ENG: "en", SCO: "en", USA: "en", CAN: "en", AUS: "en", NZL: "en", RSA: "en", GHA: "waf",
   ESP: "es", ARG: "es", URU: "es", COL: "es", ECU: "es", PAR: "es", MEX: "es", PAN: "es",
@@ -152,7 +62,11 @@ const POOL_OF = {
   MAR: "ar", EGY: "ar", ALG: "ar", TUN: "ar", KSA: "ar", QAT: "ar", JOR: "ar", IRQ: "ar", UZB: "ar",
   SEN: "waf", CIV: "waf", COD: "waf",
   JPN: "jp", KOR: "kr", IRN: "ir",
+  POL: "slav", GEO: "slav", HUN: "slav", SRB: "slav", UKR: "slav", SVK: "slav", SVN: "slav", ROU: "slav", BUL: "slav", BIH: "slav", MNE: "slav", MKD: "slav",
+  SWE: "nord", FIN: "nord", ISL: "nord", IRL: "en", NIR: "en", WAL: "en", GRE: "it", ALB: "tr", KVX: "tr", ARM: "ir", ISR: "ir",
+  NGA: "waf", CMR: "waf", MLI: "waf", GUI: "waf", GAB: "waf", BFA: "waf", GAM: "waf", LBR: "waf", JAM: "waf", VEN: "es", CHI: "es",
 };
+
 
 // --- Positions --------------------------------------------------------------
 export const POSITIONS = ["GK", "CB", "LB", "RB", "CDM", "CM", "CAM", "LM", "RM", "LW", "RW", "ST"];
@@ -161,20 +75,20 @@ const ALT = {
   GK: [], CB: ["CDM"], LB: ["LM", "CB"], RB: ["RM", "CB"], CDM: ["CM", "CB"], CM: ["CDM", "CAM"],
   CAM: ["CM", "ST"], LM: ["LW", "LB"], RM: ["RW", "RB"], LW: ["LM", "ST"], RW: ["RM", "ST"], ST: ["CAM"],
 };
-const POS_WEIGHT = { GK: 9, CB: 17, LB: 7, RB: 7, CDM: 8, CM: 12, CAM: 8, LM: 5, RM: 5, LW: 6, RW: 6, ST: 13 };
+
 // Typical stat shape for each position (offsets from the overall rating).
 const SHAPE = {
-  CB:  { PAC: -8, SHO: -32, PAS: -14, DRI: -16, DEF: 4, PHY: 3 },
+  CB:  { PAC: -10, SHO: -38, PAS: -17, DRI: -20, DEF: 4, PHY: 3 },
   LB:  { PAC: 3, SHO: -24, PAS: -6, DRI: -4, DEF: 0, PHY: -4 },
   RB:  { PAC: 3, SHO: -24, PAS: -6, DRI: -4, DEF: 0, PHY: -4 },
-  CDM: { PAC: -10, SHO: -14, PAS: 0, DRI: -6, DEF: 2, PHY: 2 },
-  CM:  { PAC: -6, SHO: -6, PAS: 3, DRI: 0, DEF: -10, PHY: -4 },
-  CAM: { PAC: -1, SHO: 0, PAS: 3, DRI: 3, DEF: -38, PHY: -12 },
+  CDM: { PAC: -14, SHO: -18, PAS: 0, DRI: -8, DEF: 2, PHY: 0 },
+  CM:  { PAC: -10, SHO: -8, PAS: 3, DRI: 1, DEF: -16, PHY: -12 },
+  CAM: { PAC: -3, SHO: -2, PAS: 3, DRI: 3, DEF: -40, PHY: -16 },
   LM:  { PAC: 6, SHO: -6, PAS: 0, DRI: 2, DEF: -30, PHY: -10 },
   RM:  { PAC: 6, SHO: -6, PAS: 0, DRI: 2, DEF: -30, PHY: -10 },
-  LW:  { PAC: 7, SHO: -2, PAS: -3, DRI: 3, DEF: -42, PHY: -12 },
-  RW:  { PAC: 7, SHO: -2, PAS: -3, DRI: 3, DEF: -42, PHY: -12 },
-  ST:  { PAC: 3, SHO: 3, PAS: -10, DRI: -2, DEF: -44, PHY: 0 },
+  LW:  { PAC: 2, SHO: -2, PAS: -3, DRI: 3, DEF: -42, PHY: -12 },
+  RW:  { PAC: 2, SHO: -2, PAS: -3, DRI: 3, DEF: -42, PHY: -12 },
+  ST:  { PAC: -5, SHO: 4, PAS: -17, DRI: -5, DEF: -48, PHY: -2 },
 };
 // How much each stat counts towards the overall rating, per position.
 const OVR_W = {
@@ -210,33 +124,30 @@ function makeFace(pool) {
   };
 }
 
+
 // --- Generation -----------------------------------------------------------
-const nationPool = NATIONS.map(n => ({ n, w: Math.max(1, n.r - 62) ** 1.6 }));
-const totalNw = nationPool.reduce((s, x) => s + x.w, 0);
-function pickNation() { let r = R() * totalNw; for (const x of nationPool) { r -= x.w; if (r <= 0) return x.n; } return nationPool[0].n; }
-function pickPos() { const t = Object.values(POS_WEIGHT).reduce((a, b) => a + b, 0); let r = R() * t; for (const [p, w] of Object.entries(POS_WEIGHT)) { r -= w; if (r <= 0) return p; } return "CM"; }
-function pickClub(nationId) {
-  const homeLeagues = LEAGUES.filter(l => l.home.includes(nationId));
-  const league = homeLeagues.length && R() < 0.62 ? pick(homeLeagues) : pick(LEAGUES);
-  return pick(CLUBS.filter(c => c.league === league.id));
-}
 /** Overall from stats with the position's weights. */
 export function ovrOf(pos, st) {
   if (pos === "GK") return Math.round((st.DIV + st.HAN + st.REF + st.POS) * 0.22 + st.KIC * 0.06 + st.SPD * 0.06);
   const w = OVR_W[pos];
   return Math.round(OUTFIELD.reduce((s, k) => s + st[k] * w[k], 0));
 }
-function makeStats(pos, target) {
+// Tags lift one stat above the position's usual shape.
+const TAG_BOOST = { f: ["PAC", 9], s: ["PHY", 9], p: ["PAS", 6], d: ["DRI", 6], k: ["SHO", 6], w: ["DEF", 6] };
+function makeStats(pos, target, tags = "") {
   if (pos === "GK") {
     const st = {}; for (const k of GK_STATS) st[k] = clamp(Math.round(target + gauss() * 3 + (k === "KIC" ? -6 : k === "SPD" ? -14 : 0)), 30, 98);
+    if (tags.includes("p")) st.KIC = clamp(st.KIC + 10, 30, 95);
     for (let i = 0; i < 8; i++) { const d = target - ovrOf("GK", st); if (!d) break; for (const k of ["DIV", "HAN", "REF", "POS"]) st[k] = clamp(st[k] + Math.sign(d), 30, 99); }
     return st;
   }
-  const sh = SHAPE[pos], st = {};
-  for (const k of OUTFIELD) st[k] = clamp(Math.round(target + sh[k] + gauss() * 4.5), 22, 97);
+  const sh = { ...SHAPE[pos] };
+  for (const t of tags) if (TAG_BOOST[t]) sh[TAG_BOOST[t][0]] += TAG_BOOST[t][1];
+  const st = {};
+  for (const k of OUTFIELD) st[k] = clamp(Math.round(target + sh[k] + gauss() * 3.5), 22, 97);
   // Nudge the important stats until the weighted overall lands on target.
   const keys = OUTFIELD.filter(k => OVR_W[pos][k] >= 0.12);
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 40; i++) {
     const d = target - ovrOf(pos, st);
     if (!d) break;
     const k = keys[i % keys.length];
@@ -244,77 +155,67 @@ function makeStats(pos, target) {
   }
   return st;
 }
-function ratingDraw() {
-  // ~25% bronze, ~33% silver, ~42% gold, a thin tail above 85.
-  const u = R();
-  if (u < 0.25) return RI(50, 64);
-  if (u < 0.58) return RI(65, 74);
-  if (u < 0.9) return RI(75, 82);
-  if (u < 0.975) return RI(83, 86);
-  return RI(87, 91);
-}
 export const tierOf = (ovr) => (ovr >= 75 ? "gold" : ovr >= 65 ? "silver" : "bronze");
 
-function makeName(pool) {
-  const [firsts, lasts] = NAMES[pool] || NAMES.en;
-  const first = pick(firsts), last = pick(lasts);
-  return { name: `${first} ${last}`, short: last };
+/** "Name/Short;POS;OVR;NAT;YY;tags" lines grouped under "@CLUB" headers. */
+function parse(text, withClub) {
+  const out = []; let club = null;
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (line[0] === "@") { club = line.slice(1); continue; }
+    const f = line.split(";");
+    const [name, short] = f[0].split("/");
+    const row = { name, short: short || name, pos: f[1], ovr: +f[2], nation: f[3] };
+    if (withClub) { row.club = club; row.born = f[4] ? (+f[4] < 30 ? 2000 : 1900) + +f[4] : null; row.tags = f[5] || ""; }
+    else row.tags = f[4] || "";
+    if (!ALT[row.pos] || !NATION_BY_ID[row.nation] || (withClub && !CLUB_BY_ID[club])) throw new Error(`Ultimate Squad roster: bad line "${line}"`);
+    out.push(row);
+  }
+  return out;
 }
+const SEASON_YEAR = 2026;
 
 const players = [];
-const usedNames = new Set();
-for (let i = 0; i < 600; i++) {
-  const nation = pickNation();
-  const pool = POOL_OF[nation.id] || "en";
-  let nm, guard = 0;
-  do { nm = makeName(pool); } while (usedNames.has(nm.name) && guard++ < 20);
-  usedNames.add(nm.name);
-  const pos = pickPos();
-  const ovr = ratingDraw();
-  const club = pickClub(nation.id);
-  const stats = makeStats(pos, ovr);
+for (const r of parse(REAL_PLAYERS, true)) {
+  seed(r.name + "|" + r.club);
+  const pool = POOL_OF[r.nation] || "en";
+  const stats = makeStats(r.pos, r.ovr, r.tags);
+  const ovr = r.pos === "GK" ? ovrOf("GK", stats) : ovrOf(r.pos, stats);
   players.push({
-    id: i, ...nm, nation: nation.id, club: club.id, league: club.league, pos, alt: ALT[pos],
-    ovr, tier: tierOf(ovr), rare: R() < (ovr >= 83 ? 0.85 : 0.35), type: "base",
-    stats, gk: pos === "GK", age: RI(17, 36), foot: R() < 0.24 ? "L" : "R", wf: RI(2, 5), sm: pos === "GK" ? 1 : RI(1, 5),
+    id: players.length, name: r.name, short: r.short, nation: r.nation, club: r.club, league: CLUB_BY_ID[r.club].league,
+    pos: r.pos, alt: ALT[r.pos], ovr, tier: tierOf(ovr), rare: R() < (ovr >= 83 ? 0.85 : ovr >= 78 ? 0.5 : 0.3), type: "base",
+    stats, gk: r.pos === "GK", age: r.born ? SEASON_YEAR - r.born : null, foot: r.tags.includes("L") ? "L" : "R",
+    wf: ovr >= 84 ? RI(3, 5) : RI(2, 4), sm: r.pos === "GK" ? 1 : r.tags.includes("d") ? RI(4, 5) : RI(2, 4),
     face: makeFace(pool),
   });
 }
+export const BASE_COUNT = players.length;
 
-// In-form cards: the best of the base cards, upgraded.
-const golds = players.filter(p => p.ovr >= 76).sort(() => R() - 0.5).slice(0, 30);
-for (const b of golds) {
+// In-form cards: 40 of the gold base cards, upgraded.
+seed(4040);
+const golds = players.filter(p => p.ovr >= 76).sort((a, b) => a.id - b.id);
+for (let k = 0; k < 40; k++) {
+  const b = golds.splice(Math.floor(R() * golds.length), 1)[0];
   const boost = RI(3, 5);
   const stats = {};
-  for (const [k, v] of Object.entries(b.stats)) stats[k] = clamp(v + boost + RI(0, 2), 25, 99);
+  for (const [key, v] of Object.entries(b.stats)) stats[key] = clamp(v + boost + RI(0, 2), 25, 99);
   players.push({ ...b, id: players.length, base: b.id, ovr: Math.min(96, ovrOf(b.pos, stats)), stats, type: "inform", rare: true, tier: "gold" });
 }
 
-// Legends: retired greats, all invented.
-const LEGEND_NAMES = [
-  ["Aurelio Santarém", "BRA", "CAM"], ["Henrik Valborg", "NOR", "ST"], ["Gaston Lacombe", "FRA", "ST"], ["Gianni Castellano", "ITA", "CB"],
-  ["Franz Oberholzer", "GER", "CB"], ["Rui Albuquerque", "POR", "RW"], ["Joost van Aalst", "NED", "CAM"], ["Esteban Quiroga", "ARG", "ST"],
-  ["Bobby Ashcombe", "ENG", "CM"], ["Paolo Marchetti", "ITA", "LB"], ["Lothar Steinberg", "GER", "CDM"], ["Wanderley Bastos", "BRA", "ST"],
-  ["Rachid Larbi", "FRA", "CAM"], ["Preben Skovgaard", "DEN", "GK"], ["Zvonimir Lasić", "CRO", "GK"], ["Edmilson Moreira", "BRA", "RB"],
-  ["Jairo Carvalhal", "BRA", "LB"], ["Xabier Etxeberria", "ESP", "CM"], ["Andoni Larrañaga", "ESP", "CM"], ["Thibault Henrion", "FRA", "LW"],
-  ["Ruben Gullemans", "NED", "CAM"], ["Angus Drummond", "SCO", "ST"], ["Eládio Mata", "POR", "ST"], ["Omar Ndiaye-Fall", "SEN", "ST"],
-  ["Gervais Kouamé", "CIV", "ST"], ["Hideo Nakashima", "JPN", "CAM"], ["Dong-won Parkwood", "KOR", "CM"], ["Clarence Doornbos", "NED", "CM"],
-  ["Fausto Bracciolini", "ITA", "CB"], ["Mogens Lindholm", "DEN", "CAM"],
-];
-for (const [name, nat, pos] of LEGEND_NAMES) {
-  const ovr = RI(86, 95);
-  const stats = makeStats(pos, ovr);
-  const pool = POOL_OF[nat] || "en";
+// Legends: retired greats, at their best.
+for (const r of parse(REAL_LEGENDS, false)) {
+  seed("legend|" + r.name);
+  const stats = makeStats(r.pos, r.ovr, r.tags);
+  const pool = POOL_OF[r.nation] || "en";
   players.push({
-    id: players.length, name, short: name.split(" ").slice(1).join(" "), nation: nat, club: "LGD", league: "LGD", pos, alt: ALT[pos],
-    ovr: ovrOf(pos, stats), tier: "gold", rare: true, type: "legend", stats, gk: pos === "GK",
-    age: RI(38, 55), foot: R() < 0.3 ? "L" : "R", wf: RI(3, 5), sm: pos === "GK" ? 1 : RI(3, 5), face: { ...makeFace(pool), hair: R() < 0.4 ? HAIRS[7] : HAIRS[RI(0, 3)] },
+    id: players.length, name: r.name, short: r.short, nation: r.nation, club: "LGD", league: "LGD", pos: r.pos, alt: ALT[r.pos],
+    ovr: ovrOf(r.pos, stats), tier: "gold", rare: true, type: "legend", stats, gk: r.pos === "GK",
+    age: null, foot: r.tags.includes("L") ? "L" : "R", wf: RI(3, 5), sm: r.pos === "GK" ? 1 : r.tags.includes("d") ? 5 : RI(3, 5),
+    face: { ...makeFace(pool), hair: R() < 0.4 ? HAIRS[7] : HAIRS[RI(0, 3)] },
   });
 }
 
-// --- Event specials ---------------------------------------------------------
-// Each 14-day event has its own set of 24 rare special cards: upgraded
-// versions of real gold players from the base set, four of them headliners
 // with a bigger boost. Appended after everything else so no existing id
 // moves; drawn with their own seed so the base set never changes.
 export const EVENT_THEMES = [

@@ -3,10 +3,10 @@
 //
 // You start with a starter pack and an empty club. Every match — played on
 // the pitch with the Golden Goal engine, or simulated — pays coins and a
-// pack: bronze for a loss, silver for a draw, gold for a win, better in the
-// higher divisions. Packs hold cards from a database of 660 fictional
-// players (bronze, silver, gold, rare, in-form and legend), each with a
-// position, six stats, a nation, a league and a club.
+// share of a pack meter (a full meter pays a pack). Packs hold cards from a
+// database of over 1,300 real players from the 2025/26 season and retired
+// legends (utRoster.js): bronze, silver, gold, rare, in-form, legend and
+// event cards, each with a position, six stats, a nation, a league and a club.
 //
 // The squad is yours to build: five formations, chemistry from shared
 // clubs, nations and leagues, and a team rating. The players you pick play
@@ -30,6 +30,7 @@ import {
   fits, chemistry, teamRating, sellValue,
 } from "./utData.js";
 import { cardEl, packEl } from "./utCards.js";
+import { migrateSave } from "./utMigrate.js";
 import { online, rivalRank } from "./utOnline.js";
 import { LiveSession, RemoteInput, SnapBuffer, readControls } from "./utLive.js";
 import { currentEvent, timeLeft, eventCards, XP, PASS, LEVELS, XP_PER_LEVEL, ELITE_PRICE, CHALLENGES, EVENT_DAYS, TOKENS, TOKEN_GAIN, SHOP_PRICE, CALENDAR, CUP_ROUNDS, CUP_TEAMS, EVENT_SBCS } from "./utEvent.js";
@@ -100,7 +101,7 @@ export class UltimateSquadGame extends GameBase {
   getInstructions() {
     return [
       "Build your club from packs. Every match earns coins and fills your pack meter — a win most, a loss least. A full meter pays a pack (gold, or premium in the top divisions).",
-      "660 fictional players: bronze, silver, gold, rare, in-form and legends, in 12 positions with six stats each.",
+      `${PLAYER_COUNT} real players and legends from the big leagues and beyond, in 12 positions with six stats each. Ratings are our own estimates.`,
       "Squad: pick a formation and fill it. Chemistry comes from players sharing a club, nation or league — and only counts when they play in position.",
       "Divisions: 7 matches a season. Enough points and you go up; too few and you go down. Higher divisions pay more.",
       "Objectives: daily tasks, milestones and squad-building challenges reward the best packs, up to legends.",
@@ -128,6 +129,8 @@ export class UltimateSquadGame extends GameBase {
     s.div ??= DIVS; s.season ??= { played: 0, w: 0, d: 0, l: 0, pts: 0, gf: 0, ga: 0 };
     s.stats ??= { matches: 0, wins: 0, goals: 0, opened: 0, bestDiv: DIVS, bestRating: 0, titles: 0 };
     s.seen ??= []; s.ms ??= {}; s.sbc ??= {}; s.daily ??= null; s.history ??= [];
+    // Saves from the old fictional player set get real players of the same kind and rating.
+    if (migrateSave(s)) saveManager.saveNow();
     return s;
   }
   _save() { saveManager.saveNow(); }
@@ -226,7 +229,7 @@ export class UltimateSquadGame extends GameBase {
     this.hub.append(el("div", { class: "ut-welcome" }, [
       el("div", { class: "ut-logo" }, "⚽"),
       el("h2", {}, "Ultimate Squad"),
-      el("p", {}, `Create your club. A starter pack gets you going — then every match earns a new pack from ${PLAYER_COUNT} players.`),
+      el("p", {}, `Create your club. A starter pack gets you going — then every match fills your pack meter. Collect from ${PLAYER_COUNT} real players and legends.`),
       el("label", {}, ["Club name", name]),
       el("div", { class: "ut-lbl" }, "Kit"), kits,
       el("button", {
@@ -249,7 +252,13 @@ export class UltimateSquadGame extends GameBase {
     for (const [pos, n] of need) {
       for (let i = 0; i < n; i++) {
         const gold = out.length < 23 && rnd() < 0.12;
-        const pool = PLAYERS.filter(p => p.type === "base" && p.pos === pos && (gold ? p.ovr >= 75 && p.ovr <= 78 : p.ovr >= 56 && p.ovr <= 72) && !out.includes(p.id));
+        const lo = gold ? 75 : 56, hi = gold ? 78 : 72;
+        const ok = (p, test) => p.type === "base" && test(p) && p.ovr >= lo && p.ovr <= hi && !out.includes(p.id);
+        // Real squads are thin in some positions (few true LMs): fall back to
+        // players who can cover it, then to the lowest-rated at the position.
+        let pool = PLAYERS.filter(p => ok(p, q => q.pos === pos));
+        if (!pool.length) pool = PLAYERS.filter(p => ok(p, q => fits(q, pos)));
+        if (!pool.length) pool = PLAYERS.filter(p => p.type === "base" && p.pos === pos && !out.includes(p.id)).sort((a, b) => a.ovr - b.ovr).slice(0, 6);
         out.push(pool[Math.floor(rnd() * pool.length)].id);
       }
     }
@@ -537,9 +546,9 @@ export class UltimateSquadGame extends GameBase {
           el("div", {}, [el("small", {}, "Nation"), el("b", {}, nation?.name || p.nation)]),
           el("div", {}, [el("small", {}, "Club"), el("b", {}, club?.name || "")]),
           el("div", {}, [el("small", {}, "League"), el("b", {}, league?.name || "")]),
-          el("div", {}, [el("small", {}, "Age · Foot"), el("b", {}, `${p.age} · ${p.foot === "L" ? "Left" : "Right"}`)]),
+          el("div", {}, [el("small", {}, p.age ? "Age · Foot" : "Foot"), el("b", {}, `${p.age ? p.age + " · " : ""}${p.foot === "L" ? "Left" : "Right"}`)]),
           el("div", {}, [el("small", {}, "Weak foot · Skills"), el("b", {}, `${"★".repeat(p.wf)} · ${"★".repeat(p.sm)}`)]),
-          el("div", {}, [el("small", {}, "Card"), el("b", {}, p.type === "base" ? `${p.tier[0].toUpperCase() + p.tier.slice(1)}${p.rare ? " rare" : ""}` : p.type === "inform" ? "In-form" : "Legend")]),
+          el("div", {}, [el("small", {}, "Card"), el("b", {}, p.type === "base" ? `${p.tier[0].toUpperCase() + p.tier.slice(1)}${p.rare ? " rare" : ""}` : p.type === "inform" ? "In-form" : p.type === "event" ? "Event special" : "Legend")]),
         ]),
       ]),
       footerNode: el("div", { class: "modal-foot" }, [
