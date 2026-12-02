@@ -36,8 +36,11 @@ export function confirmModal({ title = "Are you sure?", message = "", confirmLab
   return new Promise((resolve) => {
     const footer = document.createElement("div");
     footer.style.display = "flex"; footer.style.gap = "10px";
-    const cancelBtn = el("button", { class: "btn btn-ghost", onClick: () => { closeModal(); resolve(false); } }, "Cancel");
-    const okBtn = el("button", { class: `btn ${danger ? "btn-danger" : "btn-primary"}`, onClick: () => { closeModal(); resolve(true); } }, confirmLabel);
+    // Resolve before closing: closeModal runs onClose, which answers "no",
+    // and a promise only takes its first answer — confirming used to count
+    // as cancelling.
+    const cancelBtn = el("button", { class: "btn btn-ghost", onClick: () => { resolve(false); closeModal(); } }, "Cancel");
+    const okBtn = el("button", { class: `btn ${danger ? "btn-danger" : "btn-primary"}`, onClick: () => { resolve(true); closeModal(); } }, confirmLabel);
     footer.append(cancelBtn, okBtn);
     openModal({ title, bodyNode: el("p", {}, message), footerNode: footer, onClose: () => resolve(false) });
   });

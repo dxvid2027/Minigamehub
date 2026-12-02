@@ -9,7 +9,7 @@
 // ==========================================================================
 import { el } from "../core/utils.js";
 import { badgeURL } from "./goldenGoalData.js";
-import { CLUB_BY_ID, NATION_BY_ID, OUTFIELD, GK_STATS } from "./utData.js";
+import { CLUB_BY_ID, NATION_BY_ID, OUTFIELD, GK_STATS, EVENT_THEMES } from "./utData.js";
 
 /** A head-and-shoulders portrait, drawn from the face data. */
 export function faceSVG(p, shirt = "#2a3150") {
@@ -56,6 +56,7 @@ function badgeImg(team, cls) {
 }
 
 export const cardClass = (p) =>
+  p.type === "event" ? `event ev-${p.theme}${p.headliner ? " head" : ""}` :
   p.type === "legend" ? "legend" : p.type === "inform" ? "inform" : `${p.tier}${p.rare ? " rare" : ""}`;
 
 /**
@@ -86,6 +87,7 @@ export function cardEl(p, size = "md", opts = {}) {
   if (size === "sm") card.append(el("div", { class: "utc-mini" }, [badgeImg(nation, "utc-flag"), badgeImg(club, "utc-crest")]));
   if (p.type === "inform") card.append(el("i", { class: "utc-tag" }, "IN-FORM"));
   if (p.type === "legend") card.append(el("i", { class: "utc-tag" }, "LEGEND"));
+  if (p.type === "event") card.append(el("i", { class: "utc-tag" }, EVENT_THEMES.find(t => t.id === p.theme)?.short || "EVENT"));
   if (opts.badge) card.append(el("i", { class: "utc-badge" }, opts.badge));
   if (opts.chem != null) card.append(el("div", { class: "utc-chem" }, [0, 1, 2].map(i => el("i", { class: i < opts.chem ? "on" : "" }))));
   return card;
