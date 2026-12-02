@@ -34,18 +34,30 @@ export function faceSVG(p, shirt = "#2a3150") {
   const brow = f.brow ? 2.2 : 1.6;
   const eyeY = 44 + f.eyes;
   return `<svg viewBox="0 0 100 100" class="utc-face" aria-hidden="true">
+    <defs>
+      <radialGradient id="sk${p.id}" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset="1" stop-color="#000" stop-opacity=".16"/></radialGradient>
+      <linearGradient id="sh${p.id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".18"/><stop offset="1" stop-color="#000" stop-opacity=".28"/></linearGradient>
+    </defs>
     <path d="M14 100c2-18 16-26 36-26s34 8 36 26z" fill="${shirt}"/>
-    <path d="M40 76l10 8 10-8" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="2.5"/>
+    <path d="M14 100c2-18 16-26 36-26s34 8 36 26z" fill="url(#sh${p.id})"/>
+    <path d="M24 92c3-5 6-8 9-9M76 92c-3-5-6-8-9-9" stroke="rgba(0,0,0,.18)" stroke-width="2" fill="none" stroke-linecap="round"/>
+    <path d="M39 75l11 9 11-9" fill="none" stroke="rgba(255,255,255,.7)" stroke-width="3" stroke-linejoin="round"/>
+    <circle cx="64" cy="88" r="3" fill="rgba(255,255,255,.55)"/>
     <rect x="43" y="60" width="14" height="16" rx="5" fill="${skin}"/>
     <rect x="43" y="66" width="14" height="6" fill="${shade}"/>
     <ellipse cx="29.5" cy="46" rx="3.5" ry="6" fill="${skin}"/><ellipse cx="70.5" cy="46" rx="3.5" ry="6" fill="${skin}"/>
     <path d="M31 40c0-16 8-24 19-24s19 8 19 24v8c0 13-9 22-19 22s-19-9-19-22z" fill="${skin}"/>
+    <path d="M31 40c0-16 8-24 19-24s19 8 19 24v8c0 13-9 22-19 22s-19-9-19-22z" fill="url(#sk${p.id})"/>
+    <ellipse cx="39" cy="53" rx="4" ry="2.5" fill="#e0705a" opacity=".14"/><ellipse cx="61" cy="53" rx="4" ry="2.5" fill="#e0705a" opacity=".14"/>
     ${hairPaths[f.style] || hairPaths.short}
     <path d="M38 ${eyeY - 5}h8M54 ${eyeY - 5}h8" stroke="${hair}" stroke-width="${brow}" stroke-linecap="round"/>
-    <ellipse cx="42" cy="${eyeY}" rx="2.6" ry="2" fill="#1d1a22"/><ellipse cx="58" cy="${eyeY}" rx="2.6" ry="2" fill="#1d1a22"/>
+    <ellipse cx="42" cy="${eyeY}" rx="3.2" ry="2.3" fill="#fff" opacity=".85"/><ellipse cx="58" cy="${eyeY}" rx="3.2" ry="2.3" fill="#fff" opacity=".85"/>
+    <circle cx="42.4" cy="${eyeY + 0.2}" r="1.9" fill="#2a1d16"/><circle cx="58.4" cy="${eyeY + 0.2}" r="1.9" fill="#2a1d16"/>
+    <circle cx="43" cy="${eyeY - 0.5}" r=".6" fill="#fff"/><circle cx="59" cy="${eyeY - 0.5}" r=".6" fill="#fff"/>
     <path d="M50 ${eyeY + 2}l-2 8h4" fill="none" stroke="${shade}" stroke-width="1.6" stroke-linecap="round"/>
     <path d="M44 61c3 2 9 2 12 0" fill="none" stroke="rgba(90,40,30,.55)" stroke-width="1.8" stroke-linecap="round"/>
     ${beard}
+    ${f.style !== "bald" && f.style !== "buzz" ? `<path d="M40 22c4-3 9-4 14-3" stroke="rgba(255,255,255,.22)" stroke-width="2.5" fill="none" stroke-linecap="round"/>` : `<path d="M41 24c4-3 10-3 14-1" stroke="rgba(255,255,255,.25)" stroke-width="2" fill="none" stroke-linecap="round"/>`}
   </svg>`;
 }
 
@@ -82,12 +94,14 @@ export function cardEl(p, size = "md", opts = {}) {
   card.append(top, face, name);
   if (size !== "sm") {
     const keys = p.gk ? GK_STATS : OUTFIELD;
-    card.append(el("div", { class: "utc-stats" }, keys.map(k => el("span", {}, [el("b", {}, String(p.stats[k])), " " + k]))));
+    const tone = (v) => (v >= 85 ? "s5" : v >= 75 ? "s4" : v >= 65 ? "s3" : v >= 50 ? "s2" : "s1");
+    card.append(el("div", { class: "utc-stats" }, keys.map(k => el("span", { class: tone(p.stats[k]) }, [el("b", {}, String(p.stats[k])), " " + k]))));
   }
   if (size === "sm") card.append(el("div", { class: "utc-mini" }, [badgeImg(nation, "utc-flag"), badgeImg(club, "utc-crest")]));
   if (p.type === "inform") card.append(el("i", { class: "utc-tag" }, "IN-FORM"));
   if (p.type === "legend") card.append(el("i", { class: "utc-tag" }, "LEGEND"));
   if (p.type === "event") card.append(el("i", { class: "utc-tag" }, EVENT_THEMES.find(t => t.id === p.theme)?.short || "EVENT"));
+  if (p.rare || p.type !== "base") card.append(el("i", { class: "utc-holo" }));
   if (opts.badge) card.append(el("i", { class: "utc-badge" }, opts.badge));
   if (opts.chem != null) card.append(el("div", { class: "utc-chem" }, [0, 1, 2].map(i => el("i", { class: i < opts.chem ? "on" : "" }))));
   return card;
