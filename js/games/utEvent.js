@@ -72,3 +72,39 @@ export const CHALLENGES = [
   { id: "field3", text: "Win with 3 event cards in your XI", goal: 1, key: "evWin", xp: 800, reward: "eventplus" },
   { id: "bigwin", text: "Win a match by 3 goals or more", goal: 1, key: "bigWin", xp: 500, reward: "event" },
 ];
+
+// --- Event currency, shop, calendar, cup and challenges ----------------------
+/** Each event has its own currency, earned by playing and spent in its shop. */
+export const TOKENS = {
+  winter: { name: "Snowflakes", icon: "❄️" }, night: { name: "Moon Coins", icon: "🌙" },
+  neon: { name: "Volts", icon: "⚡" }, fire: { name: "Embers", icon: "🔥" },
+};
+export const TOKEN_GAIN = { match: 10, win: 15, goal: 3, challenge: 50, login: 40, cupRound: 80, cupWin: 400, sbc: 60, level: 20 };
+export const SHOP_PRICE = { card: 450, head: 1400, event: 180, eventplus: 420, raregold: 120, coins: 60 };
+
+/** One tile per day of the event; you claim the next tile once per calendar day. */
+export const CALENDAR = [
+  "tokens:60", "gold", "tokens:80", "premium", "tokens:100", "raregold", "eventplus",
+  "tokens:120", "premium", "tokens:140", "raregold", "event", "tokens:200", "head",
+];
+
+/** Event Cup: four rounds against themed sides that get stronger. */
+export const CUP_ROUNDS = [
+  { name: "Round of 16", boost: -2, events: 0 },
+  { name: "Quarter-final", boost: 1, events: 1 },
+  { name: "Semi-final", boost: 3, events: 2 },
+  { name: "Final", boost: 6, events: 4 },
+];
+export const CUP_TEAMS = {
+  winter: ["Frost Giants", "Polar Lions", "Glacier Town", "Aurora Athletic"],
+  night: ["Midnight Rovers", "Lunar FC", "Eclipse United", "Golden Owls"],
+  neon: ["Pulse City", "Laser Lynx", "Voltage FC", "Synthwave United"],
+  fire: ["Inferno Albion", "Magma Rangers", "Phoenix FC", "Blaze Kings"],
+};
+
+/** Squad-building challenges that only exist during the event. */
+export const EVENT_SBCS = [
+  { id: "evx", name: "Event Exchange", text: "5 rare gold players rated 80+", n: 5, test: (p) => p.type === "base" && p.rare && p.ovr >= 80, reward: "eventplus", repeat: 3 },
+  { id: "evtrade", name: "Token Trade", text: "8 gold players", n: 8, test: (p) => p.type === "base" && p.tier === "gold", reward: "tokens:250", repeat: 5 },
+  { id: "evhead", name: "Headliner Trial", text: "11 players, average 85+, including an event card", n: 11, minAvg: 85, needEvent: true, reward: "head", repeat: 1 },
+];
