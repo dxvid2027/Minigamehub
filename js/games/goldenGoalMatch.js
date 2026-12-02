@@ -213,6 +213,22 @@ function makeTeam(side, team, kit, gkKit, rating) {
   return FORMATION.map(([hx, hy, role, num], i) => {
     const roleSpd = role === "FW" ? 0.3 : role === "MF" ? 0.15 : role === "GK" ? -0.4 : 0;
     const stat = (bias) => clamp(Math.round(rating + bias + rand(-5, 5)), 45, 99);
+    // A team may bring its own players (Ultimate Squad): their real stats
+    // drive pace, passing, shooting, tackling and control. Slot order is the
+    // FORMATION order: keeper, back four left to right, three mids, three up.
+    const L = team.lineup?.[i];
+    if (L) {
+      return {
+        side, i, role, hx, hy, num: L.num || num, name: L.short, kit: role === "GK" ? gkKit : kit,
+        x: 0, y: 0, vx: 0, vy: 0, dir: side ? Math.PI : 0,
+        spd: 6.25 + (L.pac - 75) * 0.06 + roleSpd * 0.5 + rand(-0.1, 0.1),
+        wit: clamp(1 - (L.ovr - 75) * 0.015, 0.7, 1.3),
+        pas: clamp(L.pas, 30, 99), sho: clamp(L.sho, 20, 99), tac: clamp(L.def, 20, 99), ctl: clamp(L.dri, 30, 99),
+        skin: L.skin || SKIN[(Math.random() * SKIN.length) | 0], hair: L.hair || HAIR[(Math.random() * HAIR.length) | 0],
+        phase: Math.random() * 10, anim: Math.random() * 6,
+        kickCd: 0, tackleCd: 0, stun: 0, slideT: 0, slideDir: 0, decT: rand(0.2, 0.6), hold: 0, dive: 0, celebrate: 0,
+      };
+    }
     return {
       side, i, role, hx, hy, num, kit: role === "GK" ? gkKit : kit,
       x: 0, y: 0, vx: 0, vy: 0, dir: side ? Math.PI : 0,
@@ -1185,11 +1201,11 @@ export class Match {
     this.score[side]++;
     const scorer = b.lastPlayer && b.lastPlayer.side === side ? b.lastPlayer : this.bySide[side][9];
     this.scorer = scorer;
-    this.events.push({ min: this.minute, side, num: scorer.num });
+    this.events.push({ min: this.minute, side, num: scorer.num, name: scorer.name });
     this.phase = "goal"; this.phaseT = 0;
     this.goalSide = side;
     for (const p of this.bySide[side]) p.celebrate = 3.4;
-    this.banner = { text: "GOAL!", sub: `${this.teams[side].name}  ·  #${scorer.num}  ${this.minute}'`, t: 0, dur: 2.8, big: true, color: side === 0 ? "#ffd76a" : "#ff5470" };
+    this.banner = { text: "GOAL!", sub: `${this.teams[side].name}  ·  ${scorer.name || "#" + scorer.num}  ${this.minute}'`, t: 0, dur: 2.8, big: true, color: side === 0 ? "#ffd76a" : "#ff5470" };
     audioManager.play(side === 0 ? "levelup" : "lose");
     // Confetti in the scoring side's colours, thrown from the net.
     const cols = [this.teams[side].home.shirt, this.teams[side].home.trim, "#ffffff", "#ffd76a"];
