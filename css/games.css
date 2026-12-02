@@ -1292,3 +1292,9 @@ em.up { color: var(--accent-good, #2ee6a6); } em.down { color: var(--text-3); }
 .chess-join { display: flex; flex-direction: column; gap: 10px; }
 .chess-code-input { font: 800 1.6rem Sora, monospace; letter-spacing: .4em; text-transform: uppercase; text-align: center; padding: 10px; border-radius: 10px; border: 2px solid #ffffff2a; background: #141c36; color: #fff; }
 .chess-code-input.bad { border-color: #ff5470; }
+.ut-live { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 14px; background: linear-gradient(135deg, #ffd76a26, #ff5ca826); border: 1px solid #ffd76a66; }
+.ut-live > div:first-child { display: flex; flex-direction: column; gap: 2px; font-size: .78rem; color: #ffe8c0; }
+.ut-live b { font: 900 1.05rem Sora, Inter; color: #fff; }
+.ut-live-code { display: flex; flex-direction: column; align-items: center; padding: 8px 18px; border-radius: 12px; background: #ffffff10; }
+.ut-live-code small { font-size: .6rem; letter-spacing: .12em; color: var(--text-3); font-weight: 800; }
+.ut-live-code b { font: 900 1.8rem Sora, monospace; letter-spacing: .3em; color: #ffd76a; }
