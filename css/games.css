@@ -1428,3 +1428,47 @@ em.up { color: var(--accent-good, #2ee6a6); } em.down { color: var(--text-3); }
 .ut-meter { width: 46px; height: 46px; border-radius: 50%; background: conic-gradient(#ffd76a var(--b), #ffffff18 0); display: grid; place-items: center; }
 .ut-meter i { width: 32px; height: 32px; border-radius: 50%; background: #10162b; }
 .ut-meterline { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; font-size: .76rem; color: #ffe08a; }
+
+/* ---- Ultimate Squad: PlayStyles, event card types, mini events ---------- */
+.utc-ps { position: absolute; right: 4%; top: 26%; display: flex; flex-direction: column; gap: calc(var(--w) * .02); z-index: 3; }
+.utc-ps i { font-style: normal; display: grid; place-items: center; width: calc(var(--w) * .15); height: calc(var(--w) * .15); font-size: calc(var(--w) * .085); border-radius: 50%;
+  background: #0b0f1ccc; box-shadow: 0 1px 3px #0008; border: 1px solid #ffffff40; }
+.utc-ps i.plus { border: 2px solid #ffd76a; box-shadow: 0 0 6px #ffd76aaa, 0 1px 3px #0008; background: radial-gradient(circle, #3a2a06, #0b0f1c); }
+.ut-ps-list { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 5px; }
+.ut-ps-list > small { opacity: .7; font-size: .7rem; text-transform: uppercase; letter-spacing: .08em; }
+.ut-ps { display: grid; grid-template-columns: 28px auto 1fr; gap: 8px; align-items: center; padding: 5px 8px; border-radius: 10px; background: #ffffff0d; border: 1px solid #ffffff14; }
+.ut-ps .ic { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #0b0f1c; border: 1px solid #ffffff30; }
+.ut-ps.plus { border-color: #ffd76a66; background: linear-gradient(90deg, #ffd76a1f, transparent); }
+.ut-ps.plus .ic { border: 2px solid #ffd76a; box-shadow: 0 0 8px #ffd76a88; }
+.ut-ps b { font-size: .82rem; white-space: nowrap; }
+.ut-ps i { font-style: normal; font-size: .74rem; opacity: .7; }
+
+/* Event card types */
+.utc.event.v-rising { background: linear-gradient(165deg, color-mix(in srgb, var(--e1) 30%, #0f3b2e), #0b5a43 45%, #062a20); border-color: #5fffc4; box-shadow: 0 0 14px #5fffc488, 0 6px 16px #0008; }
+.utc.event.v-rising .utc-tag { color: #9fffd9; }
+.utc.event.v-hero { background: linear-gradient(165deg, #fff3c4, color-mix(in srgb, var(--e2) 55%, #b8892e) 45%, #2a1d06); border-color: #ffe7a0; color: #fff; box-shadow: 0 0 18px #ffd76a99, 0 6px 16px #0008; }
+.utc.event.v-hero .utc-name, .utc.event.v-hero .utc-ovr { text-shadow: 0 1px 3px #000c; }
+.utc.event.v-hero .utc-tag { color: #fff3c4; }
+.utc.event.v-mini { background: linear-gradient(165deg, #e9eef8, color-mix(in srgb, var(--e2) 60%, #6b7690) 50%, #1b2234); border-color: #dfe7ff; color: #fff; }
+.utc.event.v-mini::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(135deg, #ffffff10 0 6px, transparent 6px 14px); }
+
+/* Mini events */
+.ut-ev-banner .ut-ev-mini { display: block; opacity: .95; font-weight: 700; margin-top: 2px; }
+.ut-mini-head { display: flex; align-items: center; gap: 14px; padding: 14px; border-radius: 16px; color: #fff; border: 1px solid var(--e1);
+  background: radial-gradient(circle at 12% 50%, color-mix(in srgb, var(--e1) 45%, transparent), transparent 60%), linear-gradient(120deg, var(--e2), var(--e3)); }
+.ut-mini-head > .ic { font-size: 2.2rem; filter: drop-shadow(0 0 10px var(--e1)); }
+.ut-mini-head .tx { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ut-mini-head .tx small { opacity: .8; font-size: .68rem; letter-spacing: .08em; font-weight: 800; }
+.ut-mini-head .tx b { font-size: 1.25rem; }
+.ut-mini-head .tx span { font-size: .8rem; opacity: .9; }
+.ut-mini-head .utc { --w: 92px; }
+.ut-task.mini { border-color: #ffd76a55; }
+.ut-mini-sched { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.ut-mini-day { display: flex; flex-direction: column; gap: 2px; padding: 9px; border-radius: 12px; background: #ffffff0a; border: 1px solid #ffffff14; }
+.ut-mini-day .ic { font-size: 1.2rem; }
+.ut-mini-day b { font-size: .8rem; }
+.ut-mini-day small { font-size: .7rem; opacity: .7; }
+.ut-mini-day i { font-style: normal; font-size: .72rem; color: #ffd76a; }
+.ut-mini-day.now { border-color: #ffd76a; background: #ffd76a14; }
+.ut-mini-day.past { opacity: .55; }
+@media (max-width: 560px) { .ut-mini-head .utc { --w: 70px; } .ut-mini-head .tx b { font-size: 1.05rem; } }

@@ -9,7 +9,8 @@
 // ==========================================================================
 import { el } from "../core/utils.js";
 import { badgeURL } from "./goldenGoalData.js";
-import { CLUB_BY_ID, NATION_BY_ID, OUTFIELD, GK_STATS, EVENT_THEMES } from "./utData.js";
+import { CLUB_BY_ID, NATION_BY_ID, OUTFIELD, GK_STATS, EVENT_THEMES, EVENT_VARIANTS } from "./utData.js";
+import { PLAYSTYLES } from "./utPlaystyles.js";
 
 /** A head-and-shoulders portrait, drawn from the face data. */
 export function faceSVG(p, shirt = "#2a3150") {
@@ -68,7 +69,7 @@ function badgeImg(team, cls) {
 }
 
 export const cardClass = (p) =>
-  p.type === "event" ? `event ev-${p.theme}${p.headliner ? " head" : ""}` :
+  p.type === "event" ? `event ev-${p.theme} v-${p.variant || "star"}${p.headliner ? " head" : ""}` :
   p.type === "legend" ? "legend" : p.type === "inform" ? "inform" : `${p.tier}${p.rare ? " rare" : ""}`;
 
 /**
@@ -100,7 +101,15 @@ export function cardEl(p, size = "md", opts = {}) {
   if (size === "sm") card.append(el("div", { class: "utc-mini" }, [badgeImg(nation, "utc-flag"), badgeImg(club, "utc-crest")]));
   if (p.type === "inform") card.append(el("i", { class: "utc-tag" }, "IN-FORM"));
   if (p.type === "legend") card.append(el("i", { class: "utc-tag" }, "LEGEND"));
-  if (p.type === "event") card.append(el("i", { class: "utc-tag" }, EVENT_THEMES.find(t => t.id === p.theme)?.short || "EVENT"));
+  if (p.type === "event") {
+    const th = EVENT_THEMES.find(t => t.id === p.theme)?.short || "EVENT", v = EVENT_VARIANTS[p.variant || "star"].short;
+    card.append(el("i", { class: "utc-tag" }, v ? `${th} ${v}` : th));
+  }
+  // PlayStyles+ (gold ring) first, then PlayStyles, as icons down the side.
+  if (size !== "sm" && (p.psp?.length || p.ps?.length)) {
+    const list = [...(p.psp || []).map(id => [id, true]), ...(p.ps || []).map(id => [id, false])].slice(0, size === "lg" ? 4 : 3);
+    card.append(el("div", { class: "utc-ps" }, list.map(([id, plus]) => el("i", { class: plus ? "plus" : "", title: PLAYSTYLES[id].name + (plus ? "+" : "") }, PLAYSTYLES[id].icon))));
+  }
   if (p.rare || p.type !== "base") card.append(el("i", { class: "utc-holo" }));
   if (opts.badge) card.append(el("i", { class: "utc-badge" }, opts.badge));
   if (opts.chem != null) card.append(el("div", { class: "utc-chem" }, [0, 1, 2].map(i => el("i", { class: i < opts.chem ? "on" : "" }))));

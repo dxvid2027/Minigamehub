@@ -15,6 +15,7 @@
 // ==========================================================================
 import { NATIONS, CLUBS as GG_CLUBS } from "./goldenGoalData.js";
 import { REAL_LEAGUES, REAL_CLUBS, EXTRA_NATIONS, REAL_PLAYERS, REAL_LEGENDS } from "./utRoster.js";
+import { playstylesFor } from "./utPlaystyles.js";
 
 export const DATA_VERSION = 2;           // 1 = the old fictional set
 
@@ -185,7 +186,7 @@ for (const r of parse(REAL_PLAYERS, true)) {
   players.push({
     id: players.length, name: r.name, short: r.short, nation: r.nation, club: r.club, league: CLUB_BY_ID[r.club].league,
     pos: r.pos, alt: ALT[r.pos], ovr, tier: tierOf(ovr), rare: R() < (ovr >= 83 ? 0.85 : ovr >= 78 ? 0.5 : 0.3), type: "base",
-    stats, gk: r.pos === "GK", age: r.born ? SEASON_YEAR - r.born : null, foot: r.tags.includes("L") ? "L" : "R",
+    stats, gk: r.pos === "GK", age: r.born ? SEASON_YEAR - r.born : null, foot: r.tags.includes("L") ? "L" : "R", tags: r.tags,
     wf: ovr >= 84 ? RI(3, 5) : RI(2, 4), sm: r.pos === "GK" ? 1 : r.tags.includes("d") ? RI(4, 5) : RI(2, 4),
     face: makeFace(pool),
   });
@@ -211,7 +212,7 @@ for (const r of parse(REAL_LEGENDS, false)) {
   players.push({
     id: players.length, name: r.name, short: r.short, nation: r.nation, club: "LGD", league: "LGD", pos: r.pos, alt: ALT[r.pos],
     ovr: ovrOf(r.pos, stats), tier: "gold", rare: true, type: "legend", stats, gk: r.pos === "GK",
-    age: null, foot: r.tags.includes("L") ? "L" : "R", wf: RI(3, 5), sm: r.pos === "GK" ? 1 : r.tags.includes("d") ? 5 : RI(3, 5),
+    age: null, foot: r.tags.includes("L") ? "L" : "R", tags: r.tags, wf: RI(3, 5), sm: r.pos === "GK" ? 1 : r.tags.includes("d") ? 5 : RI(3, 5),
     face: { ...makeFace(pool), hair: R() < 0.4 ? HAIRS[7] : HAIRS[RI(0, 3)] },
   });
 }
@@ -219,7 +220,7 @@ for (const r of parse(REAL_LEGENDS, false)) {
 // with a bigger boost. Appended after everything else so no existing id
 // moves; drawn with their own seed so the base set never changes.
 export const EVENT_THEMES = [
-  { id: "winter", name: "Winter Stars", icon: "❄️", short: "WINTER", colors: ["#9fe8ff", "#2a6ad8", "#0b1f4a"] },
+  { id: "winter", name: "Winter Stars", icon: "❄️", short: "WINTER", cap: 89, colors: ["#9fe8ff", "#2a6ad8", "#0b1f4a"] },
   { id: "night", name: "Golden Night", icon: "🌙", short: "GOLDEN NIGHT", colors: ["#ffe08a", "#1a1a24", "#000000"] },
   { id: "neon", name: "Neon Strikers", icon: "⚡", short: "NEON", colors: ["#ff4fd8", "#22e8ff", "#14062e"] },
   { id: "fire", name: "Fire Kings", icon: "🔥", short: "FIRE", colors: ["#ffb347", "#e8361c", "#3a0a04"] },
@@ -242,10 +243,71 @@ export const EVENT_THEMES = [
       const boost = headliner ? eRI(10, 12) : eRI(6, 9);
       const stats = {};
       for (const [key, v] of Object.entries(b.stats)) stats[key] = clamp(v + boost + eRI(-1, 2), 25, 99);
-      players.push({ ...b, id: players.length, base: b.id, type: "event", theme: theme.id, headliner, rare: true, tier: "gold", stats, ovr: Math.min(98, ovrOf(b.pos, stats)) });
+      // Winter Stars stay under 90: the boost goes into the stats, not the number.
+      // The rating only rises by about half the stat boost (a bit more for
+      // headliners), so the cards spread out between the mid-80s and 89.
+      const ovr = theme.cap ? Math.min(theme.cap, b.ovr + Math.ceil(boost / 2) + (headliner ? 2 : 0)) : Math.min(98, ovrOf(b.pos, stats));
+      players.push({ ...b, id: players.length, base: b.id, type: "event", variant: "star", theme: theme.id, headliner, rare: true, tier: "gold", stats, ovr });
     });
   }
 }
+
+// --- More event card types --------------------------------------------------
+// Appended after everything above so no existing id ever moves.
+//   rising — young players (22 or under) with a big upgrade
+//   hero   — legends back for the event, in a club-less hero card, under 90
+//   mini   — one card per mini event, only earned by finishing it
+export const EVENT_VARIANTS = {
+  star: { name: "Stars", short: "" },
+  rising: { name: "Rising", short: "RISING" },
+  hero: { name: "Heroes", short: "HERO" },
+  mini: { name: "Mini Event", short: "MINI" },
+};
+export const MINI_PER_EVENT = 7;
+{
+  const er = mulberry32(919191);
+  const eRI = (a, b) => a + Math.floor(er() * (b - a + 1));
+  const take = (pool, n, used) => {
+    const out = [];
+    while (out.length < n && pool.length) {
+      const k = Math.floor(er() * pool.length);
+      const p = pool.splice(k, 1)[0];
+      if (!used.has(p.id)) { out.push(p); used.add(p.id); }
+    }
+    return out;
+  };
+  const upgrade = (b, lo, hi, cap) => {
+    const boost = eRI(lo, hi), stats = {};
+    for (const [key, v] of Object.entries(b.stats)) stats[key] = clamp(v + boost + eRI(-1, 2), 25, 99);
+    return { stats, ovr: Math.min(cap, ovrOf(b.pos, stats)) };
+  };
+  for (const theme of EVENT_THEMES) {
+    const used = new Set(players.filter(p => p.type === "event" && p.theme === theme.id).map(p => p.base));
+    // Rising: 8 young players.
+    const young = players.filter(p => p.type === "base" && p.age && p.age <= 22 && p.ovr >= 70).sort((a, b) => a.id - b.id);
+    for (const b of take(young, 8, used)) {
+      const u = upgrade(b, 8, 11, 88);
+      players.push({ ...b, id: players.length, base: b.id, type: "event", variant: "rising", theme: theme.id, headliner: false, rare: true, tier: "gold", ...u });
+    }
+    // Heroes: 6 legends, toned down to 85–89.
+    const legends = players.filter(p => p.type === "legend").sort((a, b) => a.id - b.id);
+    for (const b of take(legends, 6, new Set())) {
+      const target = eRI(85, 89);
+      const d = target - b.ovr, stats = {};
+      for (const [key, v] of Object.entries(b.stats)) stats[key] = clamp(v + d + 2, 25, 97);
+      players.push({ ...b, id: players.length, base: b.id, type: "event", variant: "hero", theme: theme.id, headliner: false, rare: true, tier: "gold", stats, ovr: target });
+    }
+    // Mini event cards: one per mini event, solid upgrades of gold players.
+    const golds = players.filter(p => p.type === "base" && p.ovr >= 76 && p.ovr <= 83).sort((a, b) => a.id - b.id);
+    for (const b of take(golds, MINI_PER_EVENT, used)) {
+      const u = upgrade(b, 5, 7, 88);
+      players.push({ ...b, id: players.length, base: b.id, type: "event", variant: "mini", theme: theme.id, headliner: false, rare: true, tier: "gold", ...u });
+    }
+  }
+}
+
+// PlayStyles and PlayStyles+ for every card, from its final stats.
+for (const p of players) Object.assign(p, playstylesFor(p));
 
 export const PLAYERS = players;
 export const PLAYER_COUNT = players.length;

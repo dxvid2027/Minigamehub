@@ -27,13 +27,14 @@ import { simulateMatch } from "./goldenGoalCup.js";
 import { pickKits, badgeURL } from "./goldenGoalData.js";
 import {
   PLAYERS, PLAYER_COUNT, CLUBS, CLUB_BY_ID, NATION_BY_ID, LEAGUE_BY_ID, FORMATIONS, POS_GROUP,
-  fits, chemistry, teamRating, sellValue,
+  fits, chemistry, teamRating, sellValue, EVENT_VARIANTS,
 } from "./utData.js";
 import { cardEl, packEl } from "./utCards.js";
 import { migrateSave } from "./utMigrate.js";
+import { PLAYSTYLES, playstyleLift } from "./utPlaystyles.js";
 import { online, rivalRank } from "./utOnline.js";
 import { LiveSession, RemoteInput, SnapBuffer, readControls } from "./utLive.js";
-import { currentEvent, timeLeft, eventCards, XP, PASS, LEVELS, XP_PER_LEVEL, ELITE_PRICE, CHALLENGES, EVENT_DAYS, TOKENS, TOKEN_GAIN, SHOP_PRICE, CALENDAR, CUP_ROUNDS, CUP_TEAMS, EVENT_SBCS } from "./utEvent.js";
+import { currentEvent, timeLeft, eventCards, packableEventCards, miniCards, MINI_EVENTS, currentMini, XP, PASS, LEVELS, XP_PER_LEVEL, ELITE_PRICE, CHALLENGES, EVENT_DAYS, TOKENS, TOKEN_GAIN, SHOP_PRICE, CALENDAR, CUP_ROUNDS, CUP_TEAMS, EVENT_SBCS } from "./utEvent.js";
 
 // --- Packs -----------------------------------------------------------------
 // Each slot is a rating range; within it, higher ratings are rarer.
@@ -51,6 +52,12 @@ export const PACKS = {
   eventplus: { name: "Event Pack+", style: "event", price: 0, count: 6, slots: [S(0, 99, { kind: "event" })].concat([...Array(5)].map(() => S(78, 91, { rare: true }))), note: "Event card guaranteed" },
   legend:   { name: "Legend Pack", style: "legend", price: 0, count: 5, slots: [S(0, 99, { kind: "legend" })].concat([...Array(4)].map(() => S(80, 91, { rare: true }))), note: "One legend guaranteed" },
 };
+/**
+ * Extra rarity on top of each slot's curve: 88+ cards are rare, 90+ are
+ * very, very rare (about 1 in 30 of what the curve alone would give, and
+ * 93+ about 1 in 150).
+ */
+const packRate = (ovr) => (ovr >= 93 ? 0.006 : ovr >= 90 ? 0.03 : ovr >= 88 ? 0.3 : 1);
 const SHOP = ["bronze", "silver", "gold", "premium", "raregold", "jumbo", "event"];
 const DIVS = 10;
 const SEASON = 7;
@@ -102,6 +109,8 @@ export class UltimateSquadGame extends GameBase {
     return [
       "Build your club from packs. Every match earns coins and fills your pack meter — a win most, a loss least. A full meter pays a pack (gold, or premium in the top divisions).",
       `${PLAYER_COUNT} real players and legends from the big leagues and beyond, in 12 positions with six stats each. Ratings are our own estimates.`,
+      "PlayStyles: every card has up to four traits (⚡ Rapid, 🎯 Finesse Shot, 🔑 Incisive Pass …). Each lifts its stat on the pitch; PlayStyles+ (gold ring) lift it much more.",
+      "Events: pass, cup (the final is brutal), shop, a 2-day mini event with its own card, and four card types — Stars, Rising, Heroes and Mini. 90+ cards are extremely rare in packs.",
       "Squad: pick a formation and fill it. Chemistry comes from players sharing a club, nation or league — and only counts when they play in position.",
       "Divisions: 7 matches a season. Enough points and you go up; too few and you go down. Higher divisions pay more.",
       "Objectives: daily tasks, milestones and squad-building challenges reward the best packs, up to legends.",
@@ -334,7 +343,7 @@ export class UltimateSquadGame extends GameBase {
         const lvl = this._evLevel(), t = ev.theme;
         return el("button", { class: `ut-ev-banner ev-${t.id}`, style: `--e1:${t.colors[0]};--e2:${t.colors[1]};--e3:${t.colors[2]}`, onClick: () => { this.tab = "event"; this._render(); } }, [
           el("span", { class: "ic" }, t.icon),
-          el("div", {}, [el("b", {}, `${t.name} event`), el("small", {}, `Pass level ${lvl}/${LEVELS}${st.elite ? " · Elite" : ""} · ends in ${timeLeft(ev.left)}`)]),
+          el("div", {}, [el("b", {}, `${t.name} event`), el("small", {}, `Pass level ${lvl}/${LEVELS}${st.elite ? " · Elite" : ""} · ends in ${timeLeft(ev.left)}`), (() => { const m = this._mini(); return el("small", { class: "ut-ev-mini" }, `${m.def.icon} Mini event: ${m.def.name} · ${timeLeft(m.left)} left`); })()]),
           el("span", { class: "go" }, "›"),
         ]);
       })(),
@@ -548,7 +557,12 @@ export class UltimateSquadGame extends GameBase {
           el("div", {}, [el("small", {}, "League"), el("b", {}, league?.name || "")]),
           el("div", {}, [el("small", {}, p.age ? "Age · Foot" : "Foot"), el("b", {}, `${p.age ? p.age + " · " : ""}${p.foot === "L" ? "Left" : "Right"}`)]),
           el("div", {}, [el("small", {}, "Weak foot · Skills"), el("b", {}, `${"★".repeat(p.wf)} · ${"★".repeat(p.sm)}`)]),
-          el("div", {}, [el("small", {}, "Card"), el("b", {}, p.type === "base" ? `${p.tier[0].toUpperCase() + p.tier.slice(1)}${p.rare ? " rare" : ""}` : p.type === "inform" ? "In-form" : p.type === "event" ? "Event special" : "Legend")]),
+          el("div", {}, [el("small", {}, "Card"), el("b", {}, p.type === "base" ? `${p.tier[0].toUpperCase() + p.tier.slice(1)}${p.rare ? " rare" : ""}` : p.type === "inform" ? "In-form" : p.type === "event" ? `Event · ${EVENT_VARIANTS[p.variant || "star"].name}` : "Legend")]),
+          (p.ps?.length || p.psp?.length) ? el("div", { class: "ut-ps-list" }, [
+            el("small", {}, "PlayStyles"),
+            ...(p.psp || []).map(id => el("div", { class: "ut-ps plus" }, [el("span", { class: "ic" }, PLAYSTYLES[id].icon), el("b", {}, `${PLAYSTYLES[id].name}+`), el("i", {}, PLAYSTYLES[id].desc)])),
+            ...(p.ps || []).map(id => el("div", { class: "ut-ps" }, [el("span", { class: "ic" }, PLAYSTYLES[id].icon), el("b", {}, PLAYSTYLES[id].name), el("i", {}, PLAYSTYLES[id].desc)])),
+          ]) : null,
         ]),
       ]),
       footerNode: el("div", { class: "modal-foot" }, [
@@ -619,9 +633,9 @@ export class UltimateSquadGame extends GameBase {
       let kind = sl.kind || null;
       if (kind === "event" && sl.chance && Math.random() > sl.chance) kind = null;
       if (kind === "event") {
-        const evPool = eventCards(currentEvent().theme.id).filter(p => !out.includes(p.id));
-        // Headliners are the rarest of the set.
-        const w = evPool.map(p => (p.headliner ? 0.25 : 1));
+        const evPool = packableEventCards(currentEvent().theme.id).filter(p => !out.includes(p.id));
+        // Headliners and heroes are the rarest of the set; 90+ almost never.
+        const w = evPool.map(p => (p.headliner ? 0.2 : p.variant === "hero" ? 0.35 : 1) * packRate(p.ovr));
         let r = Math.random() * w.reduce((a, b) => a + b, 0), chosen = evPool[0];
         for (let k = 0; k < evPool.length; k++) { r -= w[k]; if (r <= 0) { chosen = evPool[k]; break; } }
         out.push(chosen.id);
@@ -635,7 +649,7 @@ export class UltimateSquadGame extends GameBase {
       if (!pool?.length) pool = PLAYERS.filter(p => p.type === "base" && p.ovr >= sl.lo && p.ovr <= sl.hi && (!sl.rare || p.rare) && !out.includes(p.id));
       if (!pool.length) pool = PLAYERS.filter(p => p.type === "base" && p.ovr >= sl.lo && p.ovr <= sl.hi);
       // Higher ratings are rarer: each point above the floor costs ~25%.
-      const w = pool.map(p => Math.exp(-(p.ovr - sl.lo) * (kind ? 0.05 : 0.27)));
+      const w = pool.map(p => Math.exp(-(p.ovr - sl.lo) * (kind ? 0.05 : 0.27)) * packRate(p.ovr));
       let r = Math.random() * w.reduce((a, b) => a + b, 0);
       let chosen = pool[0];
       for (let k = 0; k < pool.length; k++) { r -= w[k]; if (r <= 0) { chosen = pool[k]; break; } }
@@ -654,7 +668,7 @@ export class UltimateSquadGame extends GameBase {
       if (!seen.has(pid)) { seen.add(pid); fresh.add(pid); }
     }
     s.seen = [...seen];
-    if (pack.id !== "starter" && pack.id !== "pick") { s.stats.opened++; this._bump("opened", 1); this._evCount("opened", 1); this._evXp(XP.pack); }
+    if (pack.id !== "starter" && pack.id !== "pick") { s.stats.opened++; this._bump("opened", 1); this._evCount("opened", 1); this._miniCount("opened", 1); this._evXp(XP.pack); }
     this._save();
     const cards = pids.map(id => PLAYERS[id]).sort((a, b) => b.ovr - a.ovr);
     const best = cards[0];
@@ -1102,6 +1116,15 @@ export class UltimateSquadGame extends GameBase {
   _evTok(n) { this._event().st.tok += n; }
   _tokName() { return TOKENS[currentEvent().theme.id]; }
   _evCount(key, n) { const { st } = this._event(); st.c[key] = (st.c[key] || 0) + n; }
+  /** The running mini event and its progress (reset when the next one starts). */
+  _mini() {
+    const { st } = this._event();
+    const m = currentMini();
+    if (!st.mini || st.mini.key !== m.key) st.mini = { key: m.key, c: {}, got: [] };
+    return { ...m, st: st.mini };
+  }
+  _miniCount(key, n) { const { st } = this._mini(); st.c[key] = (st.c[key] || 0) + n; }
+  _miniBoost(k) { return this._mini().def.boost[k]; }
   _evLevel() { return Math.min(LEVELS, Math.floor(this._event().st.xp / XP_PER_LEVEL)); }
   _evClaimable() {
     const { st } = this._event();
@@ -1110,6 +1133,8 @@ export class UltimateSquadGame extends GameBase {
     for (const L of PASS) if (L.lv <= lv) { if (!st.got.free.includes(L.lv)) n++; if (st.elite && !st.got.elite.includes(L.lv)) n++; }
     for (const c of CHALLENGES) if ((st.c[c.key] || 0) >= c.goal && !st.ch.includes(c.id)) n++;
     if (this._calReady()) n++;
+    const { def, st: ms } = this._mini();
+    def.tasks.forEach((t, i) => { if ((ms.c[t.key] || 0) >= t.goal && !ms.got.includes(i)) n++; });
     return n;
   }
 
@@ -1146,12 +1171,12 @@ export class UltimateSquadGame extends GameBase {
       ]),
     ]);
     const calDot = this._calReady() ? " •" : "";
-    const tabs = el("div", { class: "ut-evtabs" }, [["pass", "🎫 Pass"], ["cup", "🏆 Cup"], ["shop", `${T.icon} Shop`], ["tasks", `📅 Tasks${calDot}`], ["cards", "🃏 Album"]].map(([k, l]) =>
+    const tabs = el("div", { class: "ut-evtabs" }, [["pass", "🎫 Pass"], ["cup", "🏆 Cup"], ["shop", `${T.icon} Shop`], ["mini", `⏱ Mini${this._miniReady() ? " •" : ""}`], ["tasks", `📅 Tasks${calDot}`], ["cards", "🃏 Album"]].map(([k, l]) =>
       el("button", { class: this.evTab === k ? "on" : "", onClick: () => { this.evTab = k; audioManager.play("select"); this._render(); } }, l)));
     put(body, head, tabs);
     const part = el("div", { class: "ut-evpart" });
     body.appendChild(part);
-    ({ pass: () => this._evPass(part), cup: () => this._evCup(part), shop: () => this._evShop(part), tasks: () => this._evTasks(part), cards: () => this._evCards(part) }[this.evTab] || (() => this._evPass(part)))();
+    ({ pass: () => this._evPass(part), cup: () => this._evCup(part), shop: () => this._evShop(part), tasks: () => this._evTasks(part), mini: () => this._evMini(part), cards: () => this._evCards(part) }[this.evTab] || (() => this._evPass(part)))();
     if (this._levelUp) { this._toastMsg(`${t.icon} Level ${this._levelUp} reached! +${TOKEN_GAIN.level} ${T.name}`); this._levelUp = null; }
   }
 
@@ -1200,7 +1225,7 @@ export class UltimateSquadGame extends GameBase {
     const filled = this._xi().filter(Boolean).length === 11;
     const bracket = el("div", { class: "ut-cup" }, CUP_ROUNDS.map((r, i) => el("div", { class: `ut-cup-step${i < cup.round ? " won" : i === cup.round ? " now" : ""}` }, [
       el("span", { class: "n" }, i < cup.round ? "✔" : String(i + 1)),
-      el("div", {}, [el("b", {}, r.name), el("small", {}, `vs ${names[i]} · ${r.events ? `${r.events} event card${r.events > 1 ? "s" : ""} · ` : ""}rating ${r.boost >= 0 ? "+" : ""}${r.boost}`)]),
+      el("div", {}, [el("b", {}, r.name), el("small", {}, `vs ${names[i]} · ${r.events ? `${r.events} event card${r.events > 1 ? "s" : ""}${r.heads ? ` with headliners` : ""} · ` : ""}rating +${r.boost} · AI ${r.label}`)]),
     ])));
     put(part,
       el("div", { class: `ut-cup-head ev-${t.id}`, style: `--e1:${t.colors[0]};--e2:${t.colors[1]};--e3:${t.colors[2]}` }, [
@@ -1226,16 +1251,21 @@ export class UltimateSquadGame extends GameBase {
       return pool2[Math.floor(Math.random() * pool2.length)];
     });
     // The later rounds field event cards of this event.
-    const evs = eventCards(ev.theme.id).filter(p => !p.headliner).sort(() => Math.random() - 0.5);
+    // Event cards stay within reach of your level (at most 6 above the
+    // target), so the final is hard for every squad, not impossible for weak ones.
+    const evs = eventCards(ev.theme.id).filter(p => p.ovr <= target + 6).sort(() => Math.random() - 0.5);
+    // The final brings headliners; earlier rounds the regular event cards.
+    const order = [...evs.filter(p => p.headliner).slice(0, r.heads || 0), ...evs.filter(p => !p.headliner)];
     let placed = 0;
     FORMATIONS["4-3-3"].forEach(([pos], i) => {
-      if (placed >= r.events || pos === "GK") return;
-      const c = evs.find(p => fits(p, pos) && !xi.includes(p));
+      if (placed >= r.events) return;
+      const c = order.find(p => (p.pos === pos || (pos !== "GK" && fits(p, pos))) && !xi.includes(p));
       if (c) { xi[i] = c; placed++; }
     });
     const k = (st.cup.round + ev.index) % KITS.length;
     const club = this._clubTeam(CUP_TEAMS[ev.theme.id][st.cup.round], k, `cup:${ev.theme.id}:${st.cup.round}`);
-    return { ...base, club, xi, form: "4-3-3", rating: teamRating(xi) };
+    // Cup bots play as a unit (full chemistry from the semis) and get a lift on every stat.
+    return { ...base, club, xi, form: "4-3-3", rating: teamRating(xi) + Math.round(r.bonus / 2), bonus: r.bonus, chemFull: st.cup.round >= 2, diff: r.diff };
   }
 
   /** Bank a cup round; returns the line shown on the result card. */
@@ -1244,21 +1274,25 @@ export class UltimateSquadGame extends GameBase {
     const cup = st.cup, T = this._tokName();
     let through = gf > ga, pens = "";
     if (gf === ga) {
-      through = Math.random() < 0.5;
+      through = Math.random() < (CUP_ROUNDS[cup.round].pens ?? 0.5);
       pens = through ? " — won on penalties!" : " — lost on penalties.";
     }
     const round = CUP_ROUNDS[cup.round].name;
     if (!through) { cup.round = 0; return `🏆 Out in the ${round}${pens} The cup starts again from round 1.`; }
-    this._evTok(TOKEN_GAIN.cupRound); this._evXp(250);
+    const fever = this._miniBoost("cup") || 1;
+    this._evTok(TOKEN_GAIN.cupRound * fever); this._evXp(250);
+    this._miniCount("cupWin", 1);
     cup.best = Math.max(cup.best, cup.round + 1);
     if (cup.round === CUP_ROUNDS.length - 1) {
       cup.round = 0; cup.won++;
-      this._evTok(TOKEN_GAIN.cupWin);
+      this._evTok(TOKEN_GAIN.cupWin * fever);
+      this._miniCount("cupTitle", 1);
       this._store().packs.push("eventplus");
       this._evXp(600);
       return `🏆 ${ev.theme.name} CUP WINNERS${pens} ${PACKS.eventplus.name} + ${T.icon} ${TOKEN_GAIN.cupRound + TOKEN_GAIN.cupWin}!`;
     }
     cup.round++;
+    if (cup.round === CUP_ROUNDS.length - 1) this._miniCount("cupFinal", 1);
     return `🏆 Through to the ${CUP_ROUNDS[cup.round].name}${pens} +${T.icon} ${TOKEN_GAIN.cupRound}`;
   }
 
@@ -1284,8 +1318,8 @@ export class UltimateSquadGame extends GameBase {
       item("◉", "2,500 coins", "Swap event currency for coins", SHOP_PRICE.coins, (pr) => buy(pr, "◉ 2,500", () => { s.coins += 2500; this._render(); })),
     ]);
     const grid = el("div", { class: "ut-grid ut-shop-cards" });
-    for (const p of [...eventCards(ev.theme.id)].sort((a, b) => b.ovr - a.ovr)) {
-      const price = p.headliner ? SHOP_PRICE.head : SHOP_PRICE.card;
+    for (const p of [...packableEventCards(ev.theme.id)].sort((a, b) => b.ovr - a.ovr)) {
+      const price = p.headliner ? SHOP_PRICE.head : p.variant === "hero" ? SHOP_PRICE.hero : p.variant === "rising" ? SHOP_PRICE.rising : SHOP_PRICE.card;
       const wrap = el("div", { class: "ut-shop-card" }, [
         cardEl(p, "md", { badge: owned.has(p.id) ? "OWNED" : p.headliner ? "HEADLINER" : null }),
         el("button", {
@@ -1359,23 +1393,75 @@ export class UltimateSquadGame extends GameBase {
     void ev;
   }
 
+  _miniReady() {
+    const { def, st } = this._mini();
+    return def.tasks.some((t, i) => (st.c[t.key] || 0) >= t.goal && !st.got.includes(i));
+  }
+
+  /** The mini event: a 2-day challenge inside the event, with its own card. */
+  _evMini(part) {
+    const s = this._store();
+    const { ev } = this._event();
+    const m = this._mini(), t = ev.theme;
+    const cards = miniCards(t.id);
+    const owned = new Set(s.owned.map(o => o.p));
+    const card = cards[m.k];
+    const tasks = el("div", { class: "ut-tasks" }, m.def.tasks.map((task, i) => {
+      const v = Math.min(task.goal, m.st.c[task.key] || 0), done = v >= task.goal, got = m.st.got.includes(i);
+      const locked = task.reward === "mini" && !m.st.got.includes(0);
+      return el("div", { class: `ut-task${got ? " claimed" : done ? " done" : ""}${task.reward === "mini" ? " mini" : ""}` }, [
+        el("div", { class: "tx" }, [el("b", {}, task.text), el("div", { class: "ut-bar" }, [el("i", { style: `width:${(v / task.goal) * 100}%` })]), el("small", {}, `${v}/${task.goal} · ${this.rewardName(task.reward)}${locked ? " · claim the first task first" : ""}`)]),
+        got ? el("span", { class: "ok" }, "✔") : el("button", {
+          class: "btn btn-primary btn-sm", disabled: !done || locked || undefined,
+          onClick: () => { m.st.got.push(i); this._evXp(150); const name = this._reward(task.reward); this._save(); audioManager.play("achievement"); if (task.reward !== "mini") { this._toastMsg(`${m.def.name}: ${name}`); this._render(); } },
+        }, "Claim"),
+      ]);
+    }));
+    const head = el("div", { class: `ut-mini-head ev-${t.id}`, style: `--e1:${t.colors[0]};--e2:${t.colors[1]};--e3:${t.colors[2]}` }, [
+      el("span", { class: "ic" }, m.def.icon),
+      el("div", { class: "tx" }, [
+        el("small", {}, `MINI EVENT ${m.k + 1}/${MINI_EVENTS.length} · ${timeLeft(m.left)} left`),
+        el("b", {}, m.def.name),
+        el("span", {}, `Bonus: ${m.def.text}`),
+      ]),
+      card ? cardEl(card, "md", { badge: owned.has(card.id) ? "OWNED" : "REWARD" }) : null,
+    ]);
+    const now = Date.now();
+    const sched = el("div", { class: "ut-mini-sched" }, MINI_EVENTS.map((d, i) => {
+      const c = cards[i];
+      const state = i < m.k ? "past" : i === m.k ? "now" : "next";
+      const startIn = ev.start + i * 2 * 86400000 - now;
+      return el("div", { class: `ut-mini-day ${state}` }, [
+        el("span", { class: "ic" }, d.icon),
+        el("b", {}, d.name),
+        el("small", {}, state === "now" ? "Now" : state === "past" ? (c && owned.has(c.id) ? "✔ Card won" : "Over") : `In ${timeLeft(startIn)}`),
+        c ? el("i", {}, `${c.short} ${c.ovr}`) : null,
+      ]);
+    }));
+    put(part, head, el("div", { class: "ut-lbl" }, "Tasks · the last one pays the mini event card"), tasks, el("div", { class: "ut-lbl" }, `All ${MINI_EVENTS.length} mini events of ${t.name}`), sched);
+  }
+
   _evCards(part) {
     const s = this._store();
     const { ev } = this._event();
     const cards = eventCards(ev.theme.id);
     const owned = new Set(s.owned.map(o => o.p));
     const n = cards.filter(p => owned.has(p.id)).length;
-    const grid = el("div", { class: "ut-grid ut-ev-cards" });
-    for (const p of [...cards].sort((a, b) => b.ovr - a.ovr)) {
-      const has = owned.has(p.id);
-      const c = cardEl(p, "md", { badge: has ? "OWNED" : p.headliner ? "HEADLINER" : null });
-      if (!has) c.classList.add("ut-missing");
-      grid.appendChild(c);
+    put(part, el("div", { class: "ut-album" }, [el("b", {}, `${n}/${cards.length}`), el("div", { class: "ut-bar big" }, [el("i", { style: `width:${(n / cards.length) * 100}%` })]), el("small", {}, `${ev.theme.name} cards collected — only during this event`)]));
+    const notes = { star: "Packs, pass, shop and the cup", rising: "Young talents with a big upgrade · packs and shop", hero: "Legends back for the event · rare in packs, shop", mini: "Only from finishing a mini event" };
+    for (const v of ["star", "rising", "hero", "mini"]) {
+      const list = cards.filter(p => (p.variant || "star") === v).sort((a, b) => b.ovr - a.ovr);
+      if (!list.length) continue;
+      const have = list.filter(p => owned.has(p.id)).length;
+      const grid = el("div", { class: "ut-grid ut-ev-cards" });
+      for (const p of list) {
+        const has = owned.has(p.id);
+        const c = cardEl(p, "md", { badge: has ? "OWNED" : p.headliner ? "HEADLINER" : null });
+        if (!has) c.classList.add("ut-missing");
+        grid.appendChild(c);
+      }
+      put(part, el("div", { class: "ut-lbl" }, `${ev.theme.name} ${EVENT_VARIANTS[v].name} · ${have}/${list.length} · ${notes[v]}`), grid);
     }
-    put(part,
-      el("div", { class: "ut-album" }, [el("b", {}, `${n}/${cards.length}`), el("div", { class: "ut-bar big" }, [el("i", { style: `width:${(n / cards.length) * 100}%` })]), el("small", {}, `${ev.theme.name} cards collected — only during this event`)]),
-      grid,
-    );
   }
 
   _passIcon(r) {
@@ -1398,7 +1484,7 @@ export class UltimateSquadGame extends GameBase {
     const s = this._store();
     const t = currentEvent().theme;
     const owned = new Set(s.owned.map(o => o.p));
-    let pool = eventCards(t.id).filter(p => !!p.headliner === headliner);
+    let pool = packableEventCards(t.id).filter(p => !!p.headliner === headliner && p.variant !== "hero");
     const fresh = pool.filter(p => !owned.has(p.id));
     if (fresh.length >= 3) pool = fresh;
     const three = [...pool].sort(() => Math.random() - 0.5).slice(0, 3);
@@ -1463,6 +1549,11 @@ export class UltimateSquadGame extends GameBase {
     if (r.startsWith("coins:")) { s.coins += +r.slice(6); return `◉ ${formatNumber(+r.slice(6))}`; }
     if (r.startsWith("tokens:")) { this._evTok(+r.slice(7)); const T = this._tokName(); return `${T.icon} ${r.slice(7)} ${T.name}`; }
     if (r.startsWith("pick:") || r === "head") { this._pickEventCard(r === "head"); return "Event card pick"; }
+    if (r === "mini") {
+      const t = currentEvent().theme, card = miniCards(t.id)[this._mini().k];
+      if (card) this._openPack({ id: "pick", def: { name: `${t.name} mini event`, style: `event ev-${t.id}`, count: 1 } }, [card.id], () => this._render());
+      return card ? card.name : "Mini event card";
+    }
     s.packs.push(r);
     return PACKS[r].name;
   }
@@ -1471,6 +1562,7 @@ export class UltimateSquadGame extends GameBase {
     if (r.startsWith("coins:")) return `◉ ${formatNumber(+r.slice(6))}`;
     if (r.startsWith("tokens:")) { const T = this._tokName(); return `${T.icon} ${r.slice(7)} ${T.name}`; }
     if (r === "head") return "⭐ Headliner pick";
+    if (r === "mini") { const c = miniCards(currentEvent().theme.id)[this._mini().k]; return `🃏 ${c ? `${c.short} ${c.ovr}` : "Mini event card"}`; }
     if (r.startsWith("pick:")) return "🃏 Event card pick";
     return `🎁 ${PACKS[r].name}`;
   }
@@ -1646,15 +1738,19 @@ export class UltimateSquadGame extends GameBase {
       const fit = fits(p, r.pos) ? 1 : 0.85;
       const ch = chemPer ? [-4, 0, 1, 3][chemPer[r.i]] : 0;
       const st = p.stats;
-      const f = (v) => Math.round(v * fit + ch);
-      if (p.gk) return { short: p.short, num: 1, ovr: p.ovr, pac: f(st.SPD), sho: 40, pas: f(st.KIC), dri: f((st.DIV + st.REF + st.HAN) / 3), def: f(st.POS), skin: p.face.skin, hair: p.face.hair };
-      return { short: p.short, num: nums[k], ovr: p.ovr, pac: f(st.PAC), sho: f(st.SHO), pas: f(st.PAS), dri: f(st.DRI), def: f(st.DEF), skin: p.face.skin, hair: p.face.hair };
+      // PlayStyles lift the stats they are about (+2, PlayStyle+ +5).
+      const ps = playstyleLift(p);
+      const f = (v, k) => Math.min(99, Math.round(v * fit + ch + ps[k]));
+      if (p.gk) return { short: p.short, num: 1, ovr: p.ovr, pac: f(st.SPD, "pac"), sho: 40, pas: f(st.KIC, "pas"), dri: f((st.DIV + st.REF + st.HAN) / 3, "dri"), def: f(st.POS, "def"), skin: p.face.skin, hair: p.face.hair };
+      return { short: p.short, num: nums[k], ovr: p.ovr, pac: f(st.PAC, "pac"), sho: f(st.SHO, "sho"), pas: f(st.PAS, "pas"), dri: f(st.DRI, "dri"), def: f(st.DEF, "def"), skin: p.face.skin, hair: p.face.hair };
     });
   }
 
   _oppTeam(opp) {
     const c = opp.club;
-    return { ...c, r: opp.rating, lineup: this._lineup(opp.form, opp.xi, null) };
+    const lineup = this._lineup(opp.form, opp.xi, opp.chemFull ? opp.xi.map(() => 3) : null);
+    if (opp.bonus) for (const L of lineup) for (const k of ["pac", "sho", "pas", "dri", "def"]) L[k] = Math.min(99, L[k] + opp.bonus);
+    return { ...c, r: opp.rating, lineup };
   }
 
   _kickoff() {
@@ -1664,7 +1760,7 @@ export class UltimateSquadGame extends GameBase {
     const [uk, ck] = pickKits(user, cpu);
     this.pending.chem = t.chem.total;
     this.match = new Match({
-      user, cpu, userKit: uk, cpuKit: ck, userHome: true, minutes: s.len || 5, difficulty: "Pro", input: this.input,
+      user, cpu, userKit: uk, cpuKit: ck, userHome: true, minutes: s.len || 5, difficulty: this.pending.opp.diff || "Pro", input: this.input,
       label: this.pending.kind === "div" ? `Division ${s.div}` : this.pending.kind === "online" ? "Online Rivals" : this.pending.kind === "cup" ? `${currentEvent().theme.name} Cup` : "Friendly",
     });
     this._setMode("match");
@@ -1681,7 +1777,9 @@ export class UltimateSquadGame extends GameBase {
   _simulate() {
     const t = this._team();
     this.pending.chem = t.chem.total;
-    const mine = t.rating + (t.chem.total - 20) * 0.12;
+    const psPlus = t.xi.reduce((n, p) => n + (p?.psp?.length || 0), 0);
+    let mine = t.rating + (t.chem.total - 20) * 0.12 + psPlus * 0.15;
+    if (this.pending.kind === "cup") mine -= CUP_ROUNDS[this._event().st.cup.round].sim || 0;
     const sim = simulateMatch(mine, this.pending.opp.rating, false);
     const scorers = sim.events.filter(e => e.side === 0).map(e => {
       const xi = t.xi.filter(p => p && !p.gk), att = xi.filter(p => ["ST", "LW", "RW", "CAM"].includes(p.pos));
@@ -1700,13 +1798,14 @@ export class UltimateSquadGame extends GameBase {
     // Packs are earned, not handed out: every match fills the pack meter
     // (a win most, a loss least) and a full meter pays one pack.
     s.meter ??= 0;
-    const gain = (res === "w" ? 34 : res === "d" ? 20 : 12) + (kind === "div" ? Math.max(0, 6 - s.div) : 0);
+    const gain = (res === "w" ? 34 : res === "d" ? 20 : 12) + (kind === "div" ? Math.max(0, 6 - s.div) : 0)
+      + (this._miniBoost("meter") || 0) + (ga === 0 ? this._miniBoost("clean") || 0 : 0);
     const meterBefore = s.meter;
     s.meter += gain;
     let pack = null;
     if (s.meter >= 100) { s.meter -= 100; pack = high ? "premium" : res === "l" ? "silver" : "gold"; }
     const base = kind === "div" ? 300 + (DIVS - s.div) * 90 : kind === "online" ? 450 : kind === "live" ? 500 : 150;
-    const coins = Math.round(base * (res === "w" ? 1 : res === "d" ? 0.6 : 0.35) * (played ? 1 : 0.7)) + gf * 40;
+    const coins = Math.round(base * (res === "w" ? this._miniBoost("winCoins") || 1 : res === "d" ? 0.6 : 0.35) * (played ? 1 : 0.7)) + gf * 40;
     s.coins += coins;
     if (pack) s.packs.push(pack);
     s.stats.matches++; if (res === "w") s.stats.wins++; s.stats.goals += gf;
@@ -1718,9 +1817,17 @@ export class UltimateSquadGame extends GameBase {
     if (ga === 0) this._evCount("clean", 1);
     if (res === "w" && gf - ga >= 3) this._evCount("bigWin", 1);
     if (res === "w" && evInXi >= 3) this._evCount("evWin", 1);
-    const evXp = XP.match + (res === "w" ? XP.win : res === "d" ? XP.draw : 0) + gf * XP.goal;
+    // Mini event: same counters, plus its own.
+    this._miniCount("played", 1); this._miniCount("goals", gf);
+    if (res === "w") this._miniCount("won", 1);
+    if (ga === 0) this._miniCount("clean", 1);
+    if (res === "w" && gf - ga >= 3) this._miniCount("bigWin", 1);
+    if (res === "w" && evInXi >= 3) this._miniCount("evWin", 1);
+    if (evInXi >= 2) this._miniCount("ev2", 1);
+    const xpMul = 1 + (this._miniBoost("allXp") || 0) + evInXi * (this._miniBoost("evXp") || 0);
+    const evXp = Math.round((XP.match + (res === "w" ? XP.win : res === "d" ? XP.draw : 0) + gf * XP.goal) * xpMul);
     this._evXp(evXp);
-    const tok = TOKEN_GAIN.match + (res === "w" ? TOKEN_GAIN.win : 0) + gf * TOKEN_GAIN.goal;
+    const tok = TOKEN_GAIN.match + (res === "w" ? TOKEN_GAIN.win : 0) + gf * TOKEN_GAIN.goal * (this._miniBoost("goal") || 1);
     this._evTok(tok);
     let cupMsg = null;
     if (kind === "cup") cupMsg = this._cupResult(gf, ga);
