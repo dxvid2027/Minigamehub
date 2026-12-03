@@ -47,6 +47,8 @@ const DIFF = {
   Amateur: { cpu: -7, user: 3, think: 0.46, tackle: 0.7, keeper: -0.1, aim: 1.25 },
   Pro: { cpu: 0, user: 0, think: 0.3, tackle: 1, keeper: 0, aim: 1 },
   "World Class": { cpu: 5, user: 0, think: 0.19, tackle: 1.25, keeper: 0.08, aim: 0.8 },
+  // Ultimate Squad cup finals: quick decisions, hard tackles, a keeper in form.
+  Legendary: { cpu: 8, user: 0, think: 0.12, tackle: 1.5, keeper: 0.15, aim: 0.65 },
 };
 
 function rr(ctx, x, y, w, h, r) {
