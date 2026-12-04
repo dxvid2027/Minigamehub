@@ -1,5 +1,5 @@
 // ==========================================================================
-// Ultimate Squad — 14-day events.
+// Ultimate Squad — events (14 days; Thunderstruck 21).
 //
 // Events run back to back, 14 days each, from a fixed start date, cycling
 // through the themes in utData.js (Winter Stars, Golden Night, Neon
@@ -19,13 +19,39 @@ export const LEVELS = 30;
 export const XP_PER_LEVEL = 300;
 export const ELITE_PRICE = 40000;
 
-/** The event running now. */
+/**
+ * The order events run in, back to back, then round again. Winter Stars
+ * (2–16 Dec) stays first so running progress keeps its index; Thunderstruck
+ * follows as the big one: 21 days, a 40-level pass and three cups.
+ */
+export const SCHEDULE = [
+  { theme: "winter", days: 14 },
+  { theme: "thunder", days: 21 },
+  { theme: "night", days: 14 },
+  { theme: "neon", days: 14 },
+  { theme: "fire", days: 14 },
+];
+const CYCLE = SCHEDULE.reduce((n, e) => n + e.days, 0);
+
+/** What each event offers: pass length, login calendar, cups. */
+export function eventConfig(themeId, days = EVENT_DAYS) {
+  const big = themeId === "thunder";
+  const levels = big ? 40 : LEVELS;
+  return { days, levels, pass: passFor(levels, big), calendar: calendarFor(days, big), cups: big ? ["thunder", "storm", "bolt"] : ["main"], elite: big ? 50000 : ELITE_PRICE };
+}
+
+/** The event running now, plus the one after it. */
 export function currentEvent(now = Date.now()) {
   const days = Math.max(0, Math.floor((now - EPOCH) / DAY));
-  const index = Math.floor(days / EVENT_DAYS);
-  const theme = EVENT_THEMES[index % EVENT_THEMES.length];
-  const start = EPOCH + index * EVENT_DAYS * DAY, end = start + EVENT_DAYS * DAY;
-  return { index, theme, start, end, left: Math.max(0, end - now) };
+  const cycle = Math.floor(days / CYCLE);
+  let d = days - cycle * CYCLE, k = 0;
+  while (d >= SCHEDULE[k].days) { d -= SCHEDULE[k].days; k++; }
+  const index = cycle * SCHEDULE.length + k;
+  const start = EPOCH + (days - d) * DAY, end = start + SCHEDULE[k].days * DAY;
+  const theme = EVENT_THEMES.find(t => t.id === SCHEDULE[k].theme);
+  const nx = SCHEDULE[(k + 1) % SCHEDULE.length];
+  const next = { theme: EVENT_THEMES.find(t => t.id === nx.theme), days: nx.days, start: end };
+  return { index, theme, start, end, left: Math.max(0, end - now), next, ...eventConfig(theme.id, SCHEDULE[k].days) };
 }
 
 export function timeLeft(ms) {
@@ -46,23 +72,28 @@ export const XP = { match: 120, win: 100, draw: 40, goal: 25, pack: 30, daily: 1
  * a pack id, "coins:N", or "pick:N" / "head" — choose one event card of
  * N random ones (head = a headliner, the biggest upgrades).
  */
-export const PASS = Array.from({ length: LEVELS }, (_, i) => {
-  const lv = i + 1;
-  let free, elite;
-  if (lv === 30) free = "head";
-  else if (lv === 10 || lv === 20) free = "pick:3";
-  else if (lv % 5 === 0) free = "event";
-  else if (lv % 3 === 0) free = lv > 15 ? "premium" : "gold";
-  else free = `coins:${400 + lv * 60}`;
-  if (lv === 30) elite = "head";
-  else if (lv === 15 || lv === 25) elite = "head";
-  else if (lv % 5 === 0) elite = "pick:3";
-  else if (lv % 4 === 0) elite = "eventplus";
-  else if (lv % 3 === 0) elite = lv > 18 ? "jumbo" : "raregold";
-  else if (lv % 2 === 0) elite = "event";
-  else elite = lv > 15 ? "raregold" : "premium";
-  return { lv, free, elite };
-});
+export function passFor(levels = LEVELS, big = false) {
+  return Array.from({ length: levels }, (_, i) => {
+    const lv = i + 1;
+    let free, elite;
+    if (lv === levels) free = big ? "icon" : "head";
+    else if (lv % 10 === 0) free = big ? "head" : "pick:3";
+    else if (big && lv === 15) free = "pick:3";
+    else if (lv % 5 === 0) free = "event";
+    else if (lv % 3 === 0) free = lv > levels / 2 ? "premium" : "gold";
+    else free = `coins:${400 + lv * 60}`;
+    if (lv === levels) elite = big ? "icon" : "head";
+    else if (big && lv === 20) elite = "icon";
+    else if (lv % 10 === 5 && lv > 10) elite = "head";
+    else if (lv % 5 === 0) elite = "pick:3";
+    else if (lv % 4 === 0) elite = "eventplus";
+    else if (lv % 3 === 0) elite = lv > levels * 0.6 ? "jumbo" : "raregold";
+    else if (lv % 2 === 0) elite = "event";
+    else elite = lv > levels / 2 ? "raregold" : "premium";
+    return { lv, free, elite };
+  });
+}
+export const PASS = passFor(LEVELS);
 
 /** Event challenges: counters from this event only. */
 export const CHALLENGES = [
@@ -81,15 +112,25 @@ export const CHALLENGES = [
 export const TOKENS = {
   winter: { name: "Snowflakes", icon: "❄️" }, night: { name: "Moon Coins", icon: "🌙" },
   neon: { name: "Volts", icon: "⚡" }, fire: { name: "Embers", icon: "🔥" },
+  thunder: { name: "Bolts", icon: "🌩️" },
 };
 export const TOKEN_GAIN = { match: 10, win: 15, goal: 3, challenge: 50, login: 40, cupRound: 80, cupWin: 400, sbc: 60, level: 20 };
-export const SHOP_PRICE = { card: 450, head: 1400, rising: 600, hero: 1100, event: 180, eventplus: 420, raregold: 120, coins: 60 };
+export const SHOP_PRICE = { card: 450, head: 1400, rising: 600, hero: 1100, icon: 2600, event: 180, eventplus: 420, raregold: 120, coins: 60 };
 
 /** One tile per day of the event; you claim the next tile once per calendar day. */
 export const CALENDAR = [
   "tokens:60", "gold", "tokens:80", "premium", "tokens:100", "raregold", "eventplus",
   "tokens:120", "premium", "tokens:140", "raregold", "event", "tokens:200", "head",
 ];
+const BIG_CALENDAR = [
+  "tokens:80", "gold", "tokens:100", "premium", "event", "tokens:120", "eventplus",
+  "tokens:140", "raregold", "tokens:160", "event", "premium", "tokens:180", "head",
+  "tokens:200", "raregold", "eventplus", "tokens:220", "jumbo", "tokens:300", "icon",
+];
+export function calendarFor(days, big = false) {
+  if (big) return BIG_CALENDAR.slice(0, days);
+  return Array.from({ length: days }, (_, i) => CALENDAR[i % CALENDAR.length]);
+}
 
 /** Event Cup: four rounds against themed sides that get stronger. */
 // boost: opponent rating above yours · events: event cards they field ·
@@ -101,11 +142,46 @@ export const CUP_ROUNDS = [
   { name: "Semi-final", boost: 6, events: 4, diff: "World Class", label: "World Class", bonus: 3, pens: 0.42, sim: 3.5 },
   { name: "Final", boost: 9, events: 8, heads: 2, diff: "Legendary", label: "Legendary", bonus: 5, pens: 0.33, sim: 6 },
 ];
+
+/**
+ * The cups an event can run. Every event has the classic one ("main");
+ * Thunderstruck runs three at once, each with its own bracket and prize.
+ * needs: another cup you must lift first. prize: what the title pays.
+ */
+export const CUPS = {
+  main: { name: "Cup", icon: "🏆", rounds: CUP_ROUNDS, prize: "eventplus", text: "Four knockout rounds — the later ones field event cards." },
+  bolt: {
+    name: "Lightning Knockout", icon: "⚡", prize: "event", text: "Three quick rounds. A fast way to Bolts.",
+    rounds: [
+      { name: "Quarter-final", boost: 1, events: 1, diff: "Pro", label: "Pro", bonus: 1, pens: 0.5, sim: 0.5 },
+      { name: "Semi-final", boost: 3, events: 3, diff: "Pro", label: "Pro+", bonus: 2, pens: 0.5, sim: 1.5 },
+      { name: "Final", boost: 5, events: 5, heads: 1, diff: "World Class", label: "World Class", bonus: 3, pens: 0.45, sim: 3 },
+    ],
+  },
+  thunder: { name: "Thunder Cup", icon: "🏆", rounds: CUP_ROUNDS, prize: "eventplus", text: "The main cup: four rounds, a Legendary final." },
+  storm: {
+    name: "Storm Cup", icon: "🌪️", prize: "icon", needs: "thunder", text: "Five rounds against Icon-led sides. Win it for a Thunderstruck Icon.",
+    rounds: [
+      { name: "Round of 32", boost: 2, events: 2, diff: "Pro", label: "Pro+", bonus: 2, pens: 0.5, sim: 1 },
+      { name: "Round of 16", boost: 4, events: 4, diff: "World Class", label: "World Class", bonus: 3, pens: 0.45, sim: 2.5 },
+      { name: "Quarter-final", boost: 6, events: 6, icons: 1, diff: "World Class", label: "World Class+", bonus: 4, pens: 0.42, sim: 4 },
+      { name: "Semi-final", boost: 8, events: 8, icons: 2, heads: 1, diff: "Legendary", label: "Legendary", bonus: 5, pens: 0.38, sim: 5.5 },
+      { name: "Final", boost: 10, events: 10, icons: 3, heads: 3, diff: "Legendary", label: "Legendary+", bonus: 7, pens: 0.3, sim: 7 },
+    ],
+  },
+};
 export const CUP_TEAMS = {
   winter: ["Frost Giants", "Polar Lions", "Glacier Town", "Aurora Athletic"],
   night: ["Midnight Rovers", "Lunar FC", "Eclipse United", "Golden Owls"],
   neon: ["Pulse City", "Laser Lynx", "Voltage FC", "Synthwave United"],
   fire: ["Inferno Albion", "Magma Rangers", "Phoenix FC", "Blaze Kings"],
+  thunder: ["Static Rovers", "Thunder Bay", "Tempest City", "Storm Kings", "Cyclone FC", "Lightning XI", "Voltaic United", "Zeus Athletic"],
+};
+/** The sides you meet in a cup, round by round. */
+export const cupTeam = (themeId, cupId, round) => {
+  const names = CUP_TEAMS[themeId] || CUP_TEAMS.winter;
+  const off = { main: 0, thunder: 0, bolt: 2, storm: 3 }[cupId] || 0;
+  return names[(round + off) % names.length];
 };
 
 /** Squad-building challenges that only exist during the event. */
@@ -140,7 +216,10 @@ void MINI_PER_EVENT;
 /** The mini event running now (index 0–6 within the 14-day event). */
 export function currentMini(now = Date.now()) {
   const ev = currentEvent(now);
-  const k = Math.min(MINI_EVENTS.length - 1, Math.floor((now - ev.start) / (MINI_DAYS * DAY)));
-  const end = ev.start + (k + 1) * MINI_DAYS * DAY;
-  return { k, def: MINI_EVENTS[k], left: Math.max(0, end - now), key: `${ev.index}:${k}` };
+  const span = miniDays(ev);
+  const k = Math.min(MINI_EVENTS.length - 1, Math.floor((now - ev.start) / (span * DAY)));
+  const end = k === MINI_EVENTS.length - 1 ? ev.end : ev.start + (k + 1) * span * DAY;
+  return { k, def: MINI_EVENTS[k], left: Math.max(0, end - now), key: `${ev.index}:${k}`, span };
 }
+/** Days per mini event: 2 in a 14-day event, 3 in Thunderstruck. */
+export const miniDays = (ev) => Math.max(MINI_DAYS, Math.floor(ev.days / MINI_EVENTS.length));

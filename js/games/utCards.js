@@ -103,7 +103,7 @@ export function cardEl(p, size = "md", opts = {}) {
   if (p.type === "legend") card.append(el("i", { class: "utc-tag" }, "LEGEND"));
   if (p.type === "event") {
     const th = EVENT_THEMES.find(t => t.id === p.theme)?.short || "EVENT", v = EVENT_VARIANTS[p.variant || "star"].short;
-    card.append(el("i", { class: "utc-tag" }, v ? `${th} ${v}` : th));
+    card.append(el("i", { class: "utc-tag" }, p.variant === "icon" ? "⚡ ICON" : v ? `${th} ${v}` : th));
   }
   // PlayStyles+ (gold ring) first, then PlayStyles, as icons down the side.
   if (size !== "sm" && (p.psp?.length || p.ps?.length)) {
