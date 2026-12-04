@@ -20,18 +20,30 @@ export const XP_PER_LEVEL = 300;
 export const ELITE_PRICE = 40000;
 
 /**
- * The order events run in, back to back, then round again. Winter Stars
- * (2–16 Dec) stays first so running progress keeps its index; Thunderstruck
- * follows as the big one: 21 days, a 40-level pass and three cups.
+ * The order events run in. Winter Stars opened on 2 Dec and keeps index 0;
+ * Thunderstruck, the big one (21 days, 40-level pass, three cups), was
+ * brought forward to start on 4 Dec. After the opening run the rotation
+ * repeats for good.
  */
-export const SCHEDULE = [
-  { theme: "winter", days: 14 },
+const OPENING = [
+  { theme: "winter", days: 2 },
   { theme: "thunder", days: 21 },
+];
+export const SCHEDULE = [
   { theme: "night", days: 14 },
   { theme: "neon", days: 14 },
   { theme: "fire", days: 14 },
+  { theme: "winter", days: 14 },
+  { theme: "thunder", days: 21 },
 ];
 const CYCLE = SCHEDULE.reduce((n, e) => n + e.days, 0);
+const OPEN_DAYS = OPENING.reduce((n, e) => n + e.days, 0);
+/** The n-th event ever (0 = Winter Stars), with its first day counted from EPOCH. */
+function slot(n) {
+  if (n < OPENING.length) return { ...OPENING[n], from: OPENING.slice(0, n).reduce((a, e) => a + e.days, 0) };
+  const m = n - OPENING.length, k = m % SCHEDULE.length, cycle = Math.floor(m / SCHEDULE.length);
+  return { ...SCHEDULE[k], from: OPEN_DAYS + cycle * CYCLE + SCHEDULE.slice(0, k).reduce((a, e) => a + e.days, 0) };
+}
 
 /** What each event offers: pass length, login calendar, cups. */
 export function eventConfig(themeId, days = EVENT_DAYS) {
@@ -43,15 +55,14 @@ export function eventConfig(themeId, days = EVENT_DAYS) {
 /** The event running now, plus the one after it. */
 export function currentEvent(now = Date.now()) {
   const days = Math.max(0, Math.floor((now - EPOCH) / DAY));
-  const cycle = Math.floor(days / CYCLE);
-  let d = days - cycle * CYCLE, k = 0;
-  while (d >= SCHEDULE[k].days) { d -= SCHEDULE[k].days; k++; }
-  const index = cycle * SCHEDULE.length + k;
-  const start = EPOCH + (days - d) * DAY, end = start + SCHEDULE[k].days * DAY;
-  const theme = EVENT_THEMES.find(t => t.id === SCHEDULE[k].theme);
-  const nx = SCHEDULE[(k + 1) % SCHEDULE.length];
+  let index = 0;
+  if (days >= OPEN_DAYS) index = OPENING.length + Math.floor((days - OPEN_DAYS) / CYCLE) * SCHEDULE.length;
+  while (slot(index + 1).from <= days) index++;
+  const cur = slot(index), nx = slot(index + 1);
+  const start = EPOCH + cur.from * DAY, end = EPOCH + nx.from * DAY;
+  const theme = EVENT_THEMES.find(t => t.id === cur.theme);
   const next = { theme: EVENT_THEMES.find(t => t.id === nx.theme), days: nx.days, start: end };
-  return { index, theme, start, end, left: Math.max(0, end - now), next, ...eventConfig(theme.id, SCHEDULE[k].days) };
+  return { index, theme, start, end, left: Math.max(0, end - now), next, ...eventConfig(theme.id, cur.days) };
 }
 
 export function timeLeft(ms) {

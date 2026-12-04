@@ -1513,8 +1513,8 @@ export class UltimateSquadGame extends GameBase {
     const owned = new Set(s.owned.map(o => o.p));
     const n = cards.filter(p => owned.has(p.id)).length;
     put(part, el("div", { class: "ut-album" }, [el("b", {}, `${n}/${cards.length}`), el("div", { class: "ut-bar big" }, [el("i", { style: `width:${(n / cards.length) * 100}%` })]), el("small", {}, `${ev.theme.name} cards collected — only during this event`)]));
-    const notes = { icon: "Legends in a Thunderstruck card · full Icon chemistry · pass, Storm Cup, calendar, shop", star: "Packs, pass, shop and the cup", rising: "Young talents with a big upgrade · packs and shop", hero: "Legends back for the event · rare in packs, shop", mini: "Only from finishing a mini event" };
-    for (const v of ["icon", "star", "rising", "hero", "mini"]) {
+    const notes = { icon: "Legends in a Thunderstruck card · full Icon chemistry · pass, Storm Cup, calendar, shop", star: "The regular event cards · packs, pass, shop and the cups", rising: "Young talents with a big upgrade · packs and shop", hero: "Legends back for the event · rare in packs, shop", mini: "Only from finishing a mini event" };
+    for (const v of ["star", "icon", "rising", "hero", "mini"]) {
       const list = cards.filter(p => (p.variant || "star") === v).sort((a, b) => b.ovr - a.ovr);
       if (!list.length) continue;
       const have = list.filter(p => owned.has(p.id)).length;
