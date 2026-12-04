@@ -224,11 +224,16 @@ export const EVENT_THEMES = [
   { id: "night", name: "Golden Night", icon: "🌙", short: "GOLDEN NIGHT", colors: ["#ffe08a", "#1a1a24", "#000000"] },
   { id: "neon", name: "Neon Strikers", icon: "⚡", short: "NEON", colors: ["#ff4fd8", "#22e8ff", "#14062e"] },
   { id: "fire", name: "Fire Kings", icon: "🔥", short: "FIRE", colors: ["#ffb347", "#e8361c", "#3a0a04"] },
+  // Added later: its cards are generated in their own block at the very end.
+  { id: "thunder", name: "Thunderstruck", icon: "🌩️", short: "THUNDERSTRUCK", colors: ["#ffe14a", "#6a2cff", "#0a0620"], big: true },
 ];
+// The first four themes share the original generators; never change this
+// list, or every later card id moves.
+const CLASSIC_THEMES = EVENT_THEMES.slice(0, 4);
 {
   const er = mulberry32(777001);
   const eRI = (a, b) => a + Math.floor(er() * (b - a + 1));
-  for (const theme of EVENT_THEMES) {
+  for (const theme of CLASSIC_THEMES) {
     const pool = players.filter(p => p.type === "base" && p.ovr >= 77);
     const chosen = [];
     // A spread of positions: two keepers, then the rest.
@@ -262,6 +267,7 @@ export const EVENT_VARIANTS = {
   rising: { name: "Rising", short: "RISING" },
   hero: { name: "Heroes", short: "HERO" },
   mini: { name: "Mini Event", short: "MINI" },
+  icon: { name: "Icons", short: "ICON" },
 };
 export const MINI_PER_EVENT = 7;
 {
@@ -281,7 +287,7 @@ export const MINI_PER_EVENT = 7;
     for (const [key, v] of Object.entries(b.stats)) stats[key] = clamp(v + boost + eRI(-1, 2), 25, 99);
     return { stats, ovr: Math.min(cap, ovrOf(b.pos, stats)) };
   };
-  for (const theme of EVENT_THEMES) {
+  for (const theme of CLASSIC_THEMES) {
     const used = new Set(players.filter(p => p.type === "event" && p.theme === theme.id).map(p => p.base));
     // Rising: 8 young players.
     const young = players.filter(p => p.type === "base" && p.age && p.age <= 22 && p.ovr >= 70).sort((a, b) => a.id - b.id);
@@ -303,6 +309,58 @@ export const MINI_PER_EVENT = 7;
       const u = upgrade(b, 5, 7, 88);
       players.push({ ...b, id: players.length, base: b.id, type: "event", variant: "mini", theme: theme.id, headliner: false, rare: true, tier: "gold", ...u });
     }
+  }
+}
+
+// --- Thunderstruck ------------------------------------------------------------
+// The big event: almost twice the cards of the others, and its own Icons —
+// legends in a Thunderstruck card. Appended last so no existing id moves.
+{
+  const er = mulberry32(424242);
+  const eRI = (a, b) => a + Math.floor(er() * (b - a + 1));
+  const T = "thunder";
+  const used = new Set();
+  const take = (pool, n) => {
+    const out = [];
+    pool = [...pool];
+    while (out.length < n && pool.length) {
+      const p = pool.splice(Math.floor(er() * pool.length), 1)[0];
+      if (!used.has(p.id)) { out.push(p); used.add(p.id); }
+    }
+    return out;
+  };
+  const boosted = (b, boost, cap, statCap = 99) => {
+    const stats = {};
+    for (const [key, v] of Object.entries(b.stats)) stats[key] = clamp(v + boost + eRI(-1, 2), 25, statCap);
+    return { stats, ovr: Math.min(cap, ovrOf(b.pos, stats)) };
+  };
+  const add = (b, extra) => players.push({ ...b, id: players.length, base: b.id, type: "event", theme: T, headliner: false, rare: true, tier: "gold", ...extra });
+  // Stars: 48 cards over every position, every fifth a headliner.
+  const want = ["GK", "GK", "GK", "CB", "CB", "CB", "CB", "CB", "LB", "LB", "RB", "RB", "CDM", "CDM", "CDM", "CM", "CM", "CM", "CM", "CAM", "CAM", "CAM",
+    "LM", "RM", "LW", "LW", "LW", "RW", "RW", "RW", "ST", "ST", "ST", "ST", "ST", "ST", "CB", "CM", "CAM", "ST",
+    "LB", "RB", "CDM", "CM", "LW", "RW", "ST", "GK"];
+  const pool = players.filter(p => p.type === "base" && p.ovr >= 78).sort((a, b) => a.id - b.id);
+  want.forEach((pos, k) => {
+    const opts = pool.filter(p => p.pos === pos && !used.has(p.id));
+    const b = take(opts.length ? opts : pool, 1)[0];
+    const headliner = k % 5 === 4;
+    add(b, { variant: "star", headliner, ...boosted(b, headliner ? eRI(9, 11) : eRI(5, 8), headliner ? 95 : 92) });
+  });
+  // Rising: 14 young players.
+  const young = players.filter(p => p.type === "base" && p.age && p.age <= 22 && p.ovr >= 70).sort((a, b) => a.id - b.id);
+  for (const b of take(young, 14)) add(b, { variant: "rising", ...boosted(b, eRI(9, 12), 89) });
+  // Mini event cards: one per mini event.
+  const golds = players.filter(p => p.type === "base" && p.ovr >= 77 && p.ovr <= 84).sort((a, b) => a.id - b.id);
+  for (const b of take(golds, MINI_PER_EVENT)) add(b, { variant: "mini", ...boosted(b, eRI(6, 8), 90) });
+  // Thunderstruck Icons: 12 legends in a Thunderstruck card. They keep the
+  // Legends club, so they link like any Icon: full chemistry in position and
+  // double weight for their nation.
+  const legends = players.filter(p => p.type === "legend").sort((a, b) => b.ovr - a.ovr);
+  for (const b of take(legends.slice(0, 40), 12)) {
+    const target = Math.min(95, Math.max(89, b.ovr + eRI(1, 3)));
+    const d = target - b.ovr, stats = {};
+    for (const [key, v] of Object.entries(b.stats)) stats[key] = clamp(v + d + eRI(0, 2), 25, 99);
+    add(b, { variant: "icon", icon: true, stats, ovr: target });
   }
 }
 
@@ -330,18 +388,22 @@ export const fits = (p, slotPos) => p && (p.pos === slotPos || p.alt.includes(sl
 /**
  * Chemistry per slot (0–3), like the modern card games: links come from
  * club (2/4/7 players), nation (2/5/8) and league (3/5/8) among players in
- * position. Legends always have full chemistry in position.
+ * position. Icons (legends, Heroes, Thunderstruck Icons) always have full
+ * chemistry in position and count double for their nation.
  */
+/** Icons: legends and every legend in an event card (Heroes, Thunderstruck Icons). */
+export const isIcon = (p) => !!p && (p.type === "legend" || p.club === "LGD");
+
 export function chemistry(formation, xi) {
   const slots = FORMATIONS[formation];
   const inPos = xi.map((p, i) => (p && fits(p, slots[i][0]) ? p : null));
-  const count = (key) => { const m = {}; for (const p of inPos) if (p && p.type !== "legend") m[p[key]] = (m[p[key]] || 0) + 1; return m; };
+  const count = (key) => { const m = {}; for (const p of inPos) if (p && !isIcon(p)) m[p[key]] = (m[p[key]] || 0) + 1; return m; };
   const clubs = count("club"), nations = {}, leagues = count("league");
-  for (const p of inPos) if (p) nations[p.nation] = (nations[p.nation] || 0) + (p.type === "legend" ? 2 : 1);
+  for (const p of inPos) if (p) nations[p.nation] = (nations[p.nation] || 0) + (isIcon(p) ? 2 : 1);
   const step = (n, a, b, c) => (n >= c ? 3 : n >= b ? 2 : n >= a ? 1 : 0);
   const per = inPos.map(p => {
     if (!p) return 0;
-    if (p.type === "legend") return 3;
+    if (isIcon(p)) return 3;
     return Math.min(3, step(clubs[p.club] || 0, 2, 4, 7) + step(nations[p.nation] || 0, 2, 5, 8) + step(leagues[p.league] || 0, 3, 5, 8));
   });
   return { per, total: per.reduce((a, b) => a + b, 0) };
