@@ -211,7 +211,8 @@ export class GameBase {
     const w = this.stageEl.offsetWidth || this.stageEl.getBoundingClientRect().width;
     const h = this.stageEl.offsetHeight || this.stageEl.getBoundingClientRect().height;
     if (!w || !h) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // A game may lower the cap (maxDpr) to keep a heavy scene smooth on tablets.
+    const dpr = Math.min(window.devicePixelRatio || 1, this.maxDpr || 2);
     this.canvas.width = Math.max(1, Math.round(w * dpr));
     this.canvas.height = Math.max(1, Math.round(h * dpr));
     this.canvas.style.width = w + "px";
@@ -539,7 +540,7 @@ export class GameBase {
     // Fire a quick DOM-independent confetti using the particle system rendered
     // over a lightweight temp canvas layered above the overlay for celebration.
     if (!saveManager.data.settings.particles) return;
-    const c = el("canvas", { style: "position:absolute;inset:0;pointer-events:none;z-index:11;" });
+    const c = el("canvas", { style: "position:absolute;top: 0; right: 0; bottom: 0; left: 0;pointer-events:none;z-index:11;" });
     c.width = this.stageOuter.clientWidth; c.height = this.stageOuter.clientHeight;
     this.stageOuter.appendChild(c);
     const ctx = c.getContext("2d");

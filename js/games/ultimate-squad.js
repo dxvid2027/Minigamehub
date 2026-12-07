@@ -126,8 +126,10 @@ export class UltimateSquadGame extends GameBase {
   getPlayLabel() { return this._store().owned.length ? "Enter club" : "Create club"; }
   // Phones: the hub fills the screen; in portrait the match fills it too (the
   // camera shows more of the pitch lengthways instead of a thin letterbox).
+  // Tablets held upright count too: an iPad in portrait used to get a small
+  // 16:10 box with half the screen left empty.
   getStageRatio({ mobile, maxW, maxH }) {
-    if (!mobile) return null;
+    if (!mobile && !(maxH > maxW * 1.05)) return null;
     if (this.mode !== "match") return Math.max(0.6, maxW / maxH);
     return maxW < maxH ? Math.max(0.62, maxW / maxH) : null;
   }
@@ -175,7 +177,9 @@ export class UltimateSquadGame extends GameBase {
   onInit() {
     this.createCanvas();
     this.hub = el("div", { class: "ut-hub" });
-    this.stageEl.appendChild(this.hub);
+    // Floodlit edges over the pitch, done in CSS so a frame costs nothing.
+    this.vignette = el("div", { class: "ut-vignette", hidden: true });
+    this.stageEl.append(this.vignette, this.hub);
     this.backdrop = new StadiumBackdrop("#1f6fd1", "#ffd76a");
     this.tab = "home";
   }
@@ -197,6 +201,11 @@ export class UltimateSquadGame extends GameBase {
     this.mode = mode;
     const inPlay = mode === "match";
     this.hub.hidden = inPlay;
+    this.vignette.hidden = !inPlay;
+    // Match resolution: tablets and phones draw at 1.5x (44% fewer pixels than
+    // 2x, hardly visible), and drop to 1x for the rest of a match that runs slow.
+    this.maxDpr = inPlay && this.useTouch ? 1.5 : 2;
+    this._slowFrames = 0;
     if (inPlay) document.activeElement?.blur?.();
     // The thumb controls exist only on the pitch: in the menus they would
     // just reserve a strip of the screen.
@@ -205,7 +214,15 @@ export class UltimateSquadGame extends GameBase {
     this._fitStage?.(); this._resizeCanvas?.();
   }
 
+  /** A match that keeps missing frames switches to a lighter resolution once. */
+  _watchMatchSpeed(dt) {
+    if (this.mode !== "match" || this.maxDpr <= 1) return;
+    this._slowFrames = dt > 1 / 40 ? (this._slowFrames || 0) + 1 : Math.max(0, (this._slowFrames || 0) - 0.5);
+    if (this._slowFrames > 90) { this.maxDpr = 1; this._slowFrames = 0; this._resizeCanvas(); }
+  }
+
   onUpdate(dt) {
+    this._watchMatchSpeed(dt);
     if (this.match && this.liveSt?.started && !this.liveSt.over) { this._liveStep(dt); return; }
     if (this.match) {
       this.match.update(dt);
@@ -216,8 +233,13 @@ export class UltimateSquadGame extends GameBase {
   onRender(ctx, dt) {
     const w = this.viewW, h = this.viewH, dpr = this.dpr || 1;
     if (!w || !h) return;
-    if (this.match) this.match.render(ctx, w, h, dpr);
-    else this.backdrop.render(ctx, w, h, dpr, dt);
+    if (this.match) { this._bgKey = null; this.match.render(ctx, w, h, dpr); return; }
+    // The menus cover the stadium almost completely: paint it once per size
+    // instead of 60 times a second underneath them.
+    const key = `${w}x${h}x${dpr}`;
+    if (!this.hub.hidden && this._bgKey === key) return;
+    this._bgKey = this.hub.hidden ? null : key;
+    this.backdrop.render(ctx, w, h, dpr, dt);
   }
 
   _hud() {
@@ -280,7 +302,30 @@ export class UltimateSquadGame extends GameBase {
   }
 
   // ------------------------------------------------------------ SHELL ----
+  /**
+   * Draws the current screen. If anything in it fails (an old save, an old
+   * browser), show what went wrong with a way out, instead of an empty screen.
+   */
   _render() {
+    try { this._renderScreen(); }
+    catch (err) {
+      console.error("[ultimate-squad] render failed", err);
+      this.hub.hidden = false;
+      this.hub.innerHTML = "";
+      const tabBack = this.tab !== "home";
+      put(this.hub, el("div", { class: "ut-crash" }, [
+        el("b", {}, "⚠️ This screen could not be shown"),
+        el("p", {}, "Your club is safe. Try another screen, or reload the page."),
+        el("code", {}, String(err && (err.message || err)).slice(0, 200)),
+        el("div", { class: "ut-crash-acts" }, [
+          tabBack ? el("button", { class: "btn btn-primary", onClick: () => { this.tab = "home"; this.evTab = "pass"; this._render(); } }, "Back to Home") : null,
+          el("button", { class: "btn btn-ghost", onClick: () => location.reload() }, "Reload"),
+        ]),
+      ]));
+    }
+  }
+
+  _renderScreen() {
     const s = this._store();
     this._hud();
     this.hub.innerHTML = "";
@@ -514,6 +559,31 @@ export class UltimateSquadGame extends GameBase {
     });
   }
 
+  /**
+   * Fills a card grid a page at a time: the first cards at once, the rest as
+   * the player scrolls near the end (or taps "Show more"). A club of several
+   * hundred cards used to build ~19,000 elements in one go, which stalled
+   * slower iPads for half a second and kept every card animating.
+   */
+  _lazyGrid(grid, items, make, first = 36, step = 36) {
+    let n = 0, io = null;
+    const more = el("button", { class: "btn btn-ghost btn-sm ut-more" }, "Show more");
+    const add = (k) => {
+      const frag = document.createDocumentFragment();
+      for (const it of items.slice(n, n + k)) frag.appendChild(make(it));
+      n = Math.min(items.length, n + k);
+      grid.appendChild(frag);
+      if (n >= items.length) { more.remove(); io?.disconnect(); }
+      else { more.textContent = `Show more (${items.length - n})`; grid.after(more); }
+    };
+    more.addEventListener("click", () => add(step));
+    add(first);
+    if (n < items.length && typeof IntersectionObserver !== "undefined") {
+      io = new IntersectionObserver((es) => { if (es.some(e => e.isIntersecting) && more.isConnected) add(step); }, { rootMargin: "400px" });
+      requestAnimationFrame(() => more.isConnected && io.observe(more));
+    }
+  }
+
   // ------------------------------------------------------------- CLUB ----
   _club(body) {
     const s = this._store();
@@ -521,7 +591,8 @@ export class UltimateSquadGame extends GameBase {
     this.clubFilter ??= "all"; this.clubSort ??= "ovr";
     const counts = {};
     for (const o of s.owned) counts[o.p] = (counts[o.p] || 0) + 1;
-    const dupes = s.owned.filter((o, i) => !xiSet.has(o.u) && s.owned.findIndex(x => x.p === o.p) !== i);
+    const firstOf = new Set();
+    const dupes = s.owned.filter(o => { if (!firstOf.has(o.p)) { firstOf.add(o.p); return false; } return !xiSet.has(o.u); });
     const filters = [["all", "All"], ["GK", "GK"], ["DEF", "DEF"], ["MID", "MID"], ["ATT", "ATT"], ["special", "Special"]];
     const seg = el("div", { class: "ut-seg" }, filters.map(([k, l]) => el("button", { class: this.clubFilter === k ? "on" : "", onClick: () => { this.clubFilter = k; this._render(); } }, l)));
     const sort = el("select", { class: "ut-select" }, [["ovr", "Rating"], ["pos", "Position"], ["name", "Name"], ["new", "Newest"]].map(([v, l]) => el("option", { value: v, selected: this.clubSort === v || undefined }, l)));
@@ -532,11 +603,6 @@ export class UltimateSquadGame extends GameBase {
     const order = { ovr: (a, b) => b.p.ovr - a.p.ovr, pos: (a, b) => a.p.pos.localeCompare(b.p.pos) || b.p.ovr - a.p.ovr, name: (a, b) => a.p.short.localeCompare(b.p.short), new: (a, b) => b.o.u - a.o.u }[this.clubSort];
     list.sort(order);
     const grid = el("div", { class: "ut-grid" });
-    for (const x of list) {
-      const c = cardEl(x.p, "md", { badge: xiSet.has(x.o.u) ? "XI" : counts[x.p.id] > 1 ? "DUP" : null });
-      c.addEventListener("click", () => this._detail(x.o));
-      grid.appendChild(c);
-    }
     const dupValue = dupes.reduce((t, o) => t + sellValue(this._p(o.p)), 0);
     put(body,
       el("div", { class: "ut-sqbar" }, [
@@ -547,6 +613,11 @@ export class UltimateSquadGame extends GameBase {
       ]),
       seg, grid,
     );
+    this._lazyGrid(grid, list, (x) => {
+      const c = cardEl(x.p, "md", { badge: xiSet.has(x.o.u) ? "XI" : counts[x.p.id] > 1 ? "DUP" : null });
+      c.addEventListener("click", () => this._detail(x.o));
+      return c;
+    });
   }
 
   _detail(o) {
@@ -1376,7 +1447,7 @@ export class UltimateSquadGame extends GameBase {
       item("◉", "2,500 coins", "Swap event currency for coins", SHOP_PRICE.coins, (pr) => buy(pr, "◉ 2,500", () => { s.coins += 2500; this._render(); })),
     ]);
     const grid = el("div", { class: "ut-grid ut-shop-cards" });
-    for (const p of [...packableEventCards(ev.theme.id)].sort((a, b) => b.ovr - a.ovr)) {
+    const shopCard = (p) => {
       const price = p.variant === "icon" ? SHOP_PRICE.icon : p.headliner ? SHOP_PRICE.head : p.variant === "hero" ? SHOP_PRICE.hero : p.variant === "rising" ? SHOP_PRICE.rising : SHOP_PRICE.card;
       const wrap = el("div", { class: "ut-shop-card" }, [
         cardEl(p, "md", { badge: owned.has(p.id) ? "OWNED" : p.variant === "icon" ? "ICON" : p.headliner ? "HEADLINER" : null }),
@@ -1390,13 +1461,14 @@ export class UltimateSquadGame extends GameBase {
           },
         }, `${T.icon} ${formatNumber(price)}`),
       ]);
-      grid.appendChild(wrap);
-    }
+      return wrap;
+    };
     put(part,
       el("div", { class: "ut-shop-bal" }, [el("span", {}, T.icon), el("b", {}, formatNumber(st.tok)), el("small", {}, `${T.name} · earned from matches, wins, goals, the cup, challenges, the calendar and pass levels`)]),
       el("div", { class: "ut-lbl" }, "Packs & coins"), packs,
       el("div", { class: "ut-lbl" }, "Pick the exact card you want"), grid,
     );
+    this._lazyGrid(grid, [...packableEventCards(ev.theme.id)].sort((a, b) => b.ovr - a.ovr), shopCard, 24, 24);
   }
 
   // --- Calendar, challenges, event SBCs ------------------------------------
@@ -1528,13 +1600,13 @@ export class UltimateSquadGame extends GameBase {
       if (!list.length) continue;
       const have = list.filter(p => owned.has(p.id)).length;
       const grid = el("div", { class: "ut-grid ut-ev-cards" });
-      for (const p of list) {
+      put(part, el("div", { class: "ut-lbl" }, `${ev.theme.name} ${EVENT_VARIANTS[v].name} · ${have}/${list.length} · ${notes[v]}`), grid);
+      this._lazyGrid(grid, list, (p) => {
         const has = owned.has(p.id);
         const c = cardEl(p, "md", { badge: has ? "OWNED" : p.variant === "icon" ? "ICON" : p.headliner ? "HEADLINER" : null });
         if (!has) c.classList.add("ut-missing");
-        grid.appendChild(c);
-      }
-      put(part, el("div", { class: "ut-lbl" }, `${ev.theme.name} ${EVENT_VARIANTS[v].name} · ${have}/${list.length} · ${notes[v]}`), grid);
+        return c;
+      }, 16, 24);
     }
   }
 

@@ -25,7 +25,7 @@ export class WordScrambleGame extends GameBase {
   getKeyboardHint() { return "Type the letters, Backspace to undo, Enter to submit."; }
 
   onInit() {
-    this.wrap = el("div", { style: "position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:18px;text-align:center;" });
+    this.wrap = el("div", { style: "position:absolute;top: 0; right: 0; bottom: 0; left: 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:18px;text-align:center;" });
     this.answerEl = el("div", { style: "font-family:var(--font-mono);font-size:clamp(1.4rem,5vw,2.2rem);letter-spacing:.22em;min-height:2.2rem;color:var(--accent-2);" });
     this.lettersEl = el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;justify-content:center;" });
     this.hintEl = el("div", { style: "font-size:.85rem;color:var(--text-2);" });

@@ -69,7 +69,7 @@ export class Game3D extends GameBase {
   overlay2D() {
     if (this.hudCtx) return this.hudCtx;
     const c = el("canvas");
-    c.style.cssText = "position:absolute;inset:0;pointer-events:none;";
+    c.style.cssText = "position:absolute;top: 0; right: 0; bottom: 0; left: 0;pointer-events:none;";
     this.stageEl.appendChild(c);
     this.hudCanvas = c;
     this.hudCtx = c.getContext("2d");
