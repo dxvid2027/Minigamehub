@@ -26,7 +26,7 @@ export class ColorMatchGame extends GameBase {
 
   onInit() {
     this.wordEl = el("div", { style: "font-family:var(--font-display);font-weight:800;font-size:clamp(2.2rem,7vw,3.4rem);" });
-    this.wrap = el("div", { style: "position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;padding:16px;" });
+    this.wrap = el("div", { style: "position:absolute;top: 0; right: 0; bottom: 0; left: 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;padding:16px;" });
     this.btnRow = el("div", { style: "display:flex;gap:10px;flex-wrap:wrap;justify-content:center;" });
     this.wrap.append(this.wordEl, this.btnRow);
     this.stageEl.appendChild(this.wrap);

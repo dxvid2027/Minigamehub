@@ -152,7 +152,7 @@
 /* ---------- Achievements page ---------- */
 .ach-summary { display: flex; align-items: center; gap: 26px; padding: 22px; flex-wrap: wrap; }
 .ach-ring { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; position: relative; flex-shrink: 0; }
-.ach-ring canvas { position: absolute; inset: 0; }
+.ach-ring canvas { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
 .ach-ring .pct { font-family: var(--font-display); font-weight: 800; font-size: 1.1rem; z-index: 1; }
 .ach-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; margin-top: 18px; }
 
@@ -189,7 +189,7 @@
 .game-stage.dom-board { aspect-ratio: var(--game-ratio, 1 / 1); }
 
 .game-overlay {
-  position: absolute; inset: 0; z-index: 10;
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 10;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
   background: #060812e6; backdrop-filter: blur(6px);
   text-align: center; padding: 24px; animation: fade-in var(--dur-fast) var(--ease-out);
@@ -217,14 +217,14 @@
 /* Two placements: an overlay on top of the stage (landscape, where there is
    no spare height) and a band underneath it (portrait, where covering the
    playfield with a thumb-sized d-pad is the worst possible choice). */
-.touch-controls { position: absolute; inset: 0; z-index: 5; pointer-events: none; display: none; }
+.touch-controls { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 5; pointer-events: none; display: none; }
 .touch-controls.active { display: block; }
 /* Never float controls over a start / pause / game-over panel. */
 .play-wrap.overlay-open .touch-controls { display: none !important; }
 .touch-controls .zone { pointer-events: auto; position: absolute; }
 
 .touch-controls.band {
-  position: static; inset: auto; display: flex; pointer-events: auto;
+  position: static; top: auto; right: auto; bottom: auto; left: auto; display: flex; pointer-events: auto;
   align-items: center; justify-content: space-between; gap: 14px;
   width: 100%; max-width: var(--game-max-w, 900px);
   padding: 2px 6px;
@@ -246,12 +246,12 @@
 .action-btns { bottom: 26px; right: 18px; display: flex; gap: 10px; }
 .action-btns button { width: 62px; height: 62px; border-radius: 50%; background: #ffffff1c; border: 1px solid #ffffff30; color: #fff; font-size: 1.4rem; backdrop-filter: blur(4px); }
 .action-btns button:active { background: #ffffff38; transform: scale(.94); }
-.swipe-hint-zone { inset: 0; }
+.swipe-hint-zone { top: 0; right: 0; bottom: 0; left: 0; }
 /* Analog thumb stick for the 3D games. The zone is the whole left half of
    the bottom strip so the thumb never has to aim; the base moves to wherever
    it lands and only then becomes visible. */
 /* Geometry comes from _pinOverlayToStage(); this only sets the mode. */
-.touch-controls.overlay { position: absolute; inset: auto; pointer-events: none; }
+.touch-controls.overlay { position: absolute; top: auto; right: auto; bottom: auto; left: auto; pointer-events: none; }
 .touch-controls.overlay .stick-zone {
   pointer-events: auto;
   left: 0; bottom: 0; width: 46%; height: 62%;
@@ -402,7 +402,7 @@ body.immersive .page { padding: 0; max-width: none; }
 
 .play-wrap.immersive-target,
 .play-wrap:fullscreen {
-  position: fixed; inset: 0; z-index: 400;
+  position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 400;
   width: 100vw; height: 100dvh;
   margin: 0;
   padding: max(4px, env(safe-area-inset-top)) max(4px, env(safe-area-inset-right))
@@ -425,7 +425,7 @@ body.immersive .page { padding: 0; max-width: none; }
 /* Sideways fullscreen: the surface is laid out in landscape and displayed
    rotated, so a 16:9 game fills an upright phone instead of banding it. */
 .play-wrap.rotated {
-  position: fixed; inset: auto;
+  position: fixed; top: auto; right: auto; bottom: auto; left: auto;
   transform: rotate(90deg);
   transform-origin: center center;
   /* Safe-area insets are physical, but this surface is turned a quarter

@@ -22,7 +22,7 @@ export class ReactionTimeGame extends GameBase {
 
   onInit() {
     this.panel = el("div", {
-      style: "position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;cursor:pointer;transition:background .15s;font-family:var(--font-display);font-weight:800;color:#fff;text-align:center;padding:20px;",
+      style: "position:absolute;top: 0; right: 0; bottom: 0; left: 0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;cursor:pointer;transition:background .15s;font-family:var(--font-display);font-weight:800;color:#fff;text-align:center;padding:20px;",
       onClick: () => this._tap(),
     });
     this.stageEl.appendChild(this.panel);

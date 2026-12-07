@@ -24,7 +24,7 @@ const GOAL_HALF = 3.66, GY0 = W / 2 - GOAL_HALF, GY1 = W / 2 + GOAL_HALF, BAR = 
 const BOX_D = 16.5, BOX_HALF = 20.16;
 const M = 13;                 // stadium margin drawn around the lines
 const G = 9.81;
-const PS = 1.55;              // sprite scale: people are drawn larger than life so they read
+const PS = 1.72;              // sprite scale: people are drawn larger than life so they read
 const BALL_R = 0.3;
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -205,6 +205,16 @@ function paintStadium(ppm, colA, colB) {
     ctx.fillStyle = "rgba(20,24,36,0.92)"; ctx.fillRect(X(L / 2 + dx), Y(W + 4.2), 8 * ppm, 1.2 * ppm);
     ctx.fillStyle = "rgba(160,200,255,0.25)"; ctx.fillRect(X(L / 2 + dx), Y(W + 4.2), 8 * ppm, 0.35 * ppm);
   }
+  // Floodlights, painted once: four warm pools from the corner towers.
+  ctx.save();
+  ctx.globalCompositeOperation = "soft-light";
+  const rr = Math.max(L, W) * 0.95 * ppm;
+  for (const [x, y] of [[-4, -4], [L + 4, -4], [-4, W + 4], [L + 4, W + 4]]) {
+    const g = ctx.createRadialGradient(X(x), Y(y), 0, X(x), Y(y), rr);
+    g.addColorStop(0, "rgba(255,248,220,0.6)"); g.addColorStop(0.45, "rgba(255,248,220,0.14)"); g.addColorStop(1, "rgba(255,248,220,0)");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, cw, ch);
+  }
+  ctx.restore();
   return c;
 }
 
@@ -1271,7 +1281,8 @@ export class Match {
 
   // ------------------------------------------------------------ camera --
   _view(w, h) {
-    const vw = clamp(w / 21, 27, 44);
+    // A little closer than before on big screens, so the players read clearly.
+    const vw = clamp(w / 23, 26, 39);
     return { ppm: w / vw, vw, vh: h / (w / vw) };
   }
 
@@ -1375,7 +1386,7 @@ export class Match {
     this._drawGoalFrames(ctx, S, ppm);
     this._drawParticles(ctx, S, ppm);
     if (this.vh.charging) this._drawPower(ctx, S, ppm);
-    this._drawLighting(ctx, w, h, S);
+    if (this.opts?.vignette) this._drawLighting(ctx, w, h);
     this._drawOffscreen(ctx, w, h, S);
     this._drawScoreboard(ctx, w, h);
     this._drawMinimap(ctx, w, h);
@@ -1388,28 +1399,17 @@ export class Match {
   }
 
   /**
-   * Floodlights: four soft pools of light from the stadium corners (fixed to
-   * the pitch, so they slide with the camera) and a gentle vignette that
-   * pulls the eye to the middle of the screen.
+   * A gentle vignette that pulls the eye to the middle of the screen. The
+   * floodlights are painted into the stadium once (see paintStadium), so a
+   * frame only pays for one cached gradient fill.
    */
-  _drawLighting(ctx, w, h, S) {
-    ctx.save();
-    ctx.globalCompositeOperation = "soft-light";
-    const r = Math.max(w, h) * 0.75;
-    for (const [x, y] of [[0, 0], [L, 0], [0, W], [L, W]]) {
-      const [px, py] = S(x, y);
-      const g = ctx.createRadialGradient(px, py, 0, px, py, r);
-      g.addColorStop(0, "rgba(255,250,225,0.55)"); g.addColorStop(0.5, "rgba(255,250,225,0.12)"); g.addColorStop(1, "rgba(255,250,225,0)");
-      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
-    }
-    ctx.globalCompositeOperation = "source-over";
-    if (!this._vig || this._vig.w !== w || this._vig.h !== h) {
-      const g = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.hypot(w, h) * 0.62);
-      g.addColorStop(0, "rgba(4,8,18,0)"); g.addColorStop(1, "rgba(4,8,18,0.38)");
-      this._vig = { w, h, g };
+  _drawLighting(ctx, w, h) {
+    if (!this._vig || this._vig.w !== w || this._vig.h !== h || this._vig.ctx !== ctx) {
+      const g = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.38, w / 2, h / 2, Math.hypot(w, h) * 0.62);
+      g.addColorStop(0, "rgba(4,8,18,0)"); g.addColorStop(1, "rgba(4,8,18,0.34)");
+      this._vig = { w, h, g, ctx };
     }
     ctx.fillStyle = this._vig.g; ctx.fillRect(0, 0, w, h);
-    ctx.restore();
   }
 
   _hint(ctx, w, h, text) {
@@ -1442,6 +1442,11 @@ export class Match {
     ctx.beginPath();
     ctx.ellipse(x + ppm * 0.28 * PS, y + ppm * 0.22 * PS, ppm * 0.42 * PS, ppm * 0.26 * PS, 0.5, 0, Math.PI * 2);
     ctx.fill();
+    // A thin ring in the team colour under everyone, so sides read at a glance.
+    ctx.strokeStyle = p.kit.shirt; ctx.globalAlpha = 0.55;
+    ctx.lineWidth = Math.max(1, ppm * 0.07);
+    ctx.beginPath(); ctx.ellipse(x, y, ppm * 0.5 * PS, ppm * 0.36 * PS, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.globalAlpha = 1;
   }
 
   _drawMarker(ctx, p, S, ppm) {

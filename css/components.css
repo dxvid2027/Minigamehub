@@ -21,7 +21,7 @@
   box-shadow: var(--shadow-md), var(--shadow-inset);
 }
 .card::before {
-  content: ""; position: absolute; inset: 0 0 auto; height: 1px;
+  content: ""; position: absolute; top: 0; right: 0; bottom: auto; left: 0; height: 1px;
   background: var(--grad-edge);
   border-radius: inherit; pointer-events: none;
 }
@@ -41,7 +41,7 @@
   transition: width var(--dur-med) var(--ease-out);
 }
 .sidebar::after {
-  content: ""; position: absolute; inset: 0 0 0 auto; width: 1px;
+  content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: auto; width: 1px;
   background: linear-gradient(180deg, transparent, var(--border-glow) 30%, transparent 80%);
   pointer-events: none;
 }
@@ -60,7 +60,7 @@
   position: relative; overflow: hidden;
 }
 .sidebar .brand-mark::after {
-  content: ""; position: absolute; inset: 0;
+  content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0;
   background: linear-gradient(160deg, #ffffff55, transparent 45%);
 }
 .sidebar .brand-name {
@@ -210,7 +210,7 @@
 .btn svg { width: 17px; height: 17px; }
 /* Light sweeps across the button on hover */
 .btn::after {
-  content: ""; position: absolute; inset: 0;
+  content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0;
   background: var(--grad-sheen); transform: translateX(-120%);
   transition: transform var(--dur-slow) var(--ease-out);
   pointer-events: none;
@@ -282,7 +282,7 @@
 .game-card .thumb svg { width: 100%; height: 100%; display: block; }
 /* Sheen sweep on hover */
 .game-card .thumb::after {
-  content: ""; position: absolute; inset: -20%;
+  content: ""; position: absolute; top: -20%; right: -20%; bottom: -20%; left: -20%;
   background: var(--grad-sheen); transform: translateX(-120%) rotate(4deg);
   transition: transform 700ms var(--ease-out); pointer-events: none;
 }
@@ -360,7 +360,7 @@
 .switch { position: relative; width: 46px; height: 26px; flex-shrink: 0; }
 .switch input { opacity: 0; width: 0; height: 0; position: absolute; }
 .switch .track {
-  position: absolute; inset: 0; background: var(--surface-3); border: 1px solid var(--border);
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: var(--surface-3); border: 1px solid var(--border);
   border-radius: 999px; transition: background var(--dur-fast); box-shadow: var(--shadow-inset);
 }
 .switch .thumb {
@@ -384,11 +384,11 @@
 }
 .swatch:hover { transform: translateY(-2px); }
 .swatch.active { border-color: var(--accent-2); box-shadow: 0 0 0 3px var(--accent-2-soft), var(--shadow-md); }
-.swatch .lock { position: absolute; inset: 0; background: #05060dad; display: grid; place-items: center; color: #fff; font-size: .9rem; backdrop-filter: blur(2px); }
+.swatch .lock { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: #05060dad; display: grid; place-items: center; color: #fff; font-size: .9rem; backdrop-filter: blur(2px); }
 
 /* ---------- Modal ---------- */
 .modal-backdrop {
-  position: fixed; inset: 0; background: #04050ad1; backdrop-filter: blur(8px);
+  position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: #04050ad1; backdrop-filter: blur(8px);
   display: flex; align-items: center; justify-content: center; z-index: 200;
   padding: 20px; animation: fade-in var(--dur-fast) var(--ease-out);
 }
@@ -495,7 +495,7 @@ body.immersive #toast-root { display: none; }
   position: relative; overflow: hidden;
 }
 .pbar > span::after {
-  content: ""; position: absolute; inset: 0;
+  content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0;
   background: linear-gradient(90deg, transparent, #ffffff3d, transparent);
   animation: pbar-sheen 2.4s ease-in-out infinite;
 }
@@ -542,7 +542,7 @@ body.immersive #toast-root { display: none; }
 .spinner { width: 24px; height: 24px; border-radius: 50%; border: 3px solid var(--border-strong); border-top-color: var(--accent-2); animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 #boot-loader {
-  position: fixed; inset: 0; z-index: 500;
+  position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 500;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px;
   background: var(--grad-hero);
   transition: opacity var(--dur-slow) var(--ease-out);
@@ -554,7 +554,7 @@ body.immersive #toast-root { display: none; }
   box-shadow: var(--glow-accent), var(--shadow-lg);
   animation: boot-pop 700ms var(--ease-spring) both;
 }
-.boot-mark::after { content: ""; position: absolute; inset: 0; background: linear-gradient(160deg, #ffffff5c, transparent 50%); }
+.boot-mark::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: linear-gradient(160deg, #ffffff5c, transparent 50%); }
 @keyframes boot-pop { from { transform: scale(.7) translateY(10px); opacity: 0; } to { transform: none; opacity: 1; } }
 #boot-loader .logo {
   font-family: var(--font-display); font-weight: 800; font-size: 1.5rem; letter-spacing: -.02em;
