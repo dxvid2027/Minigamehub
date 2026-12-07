@@ -392,6 +392,8 @@ export class InputController {
         const b = document.createElement("button");
         b.className = key; b.textContent = labels[key] || key.toUpperCase(); b.type = "button";
         b.setAttribute("aria-label", labels[key] ? String(labels[key]) : key);
+        // Words ("Pass", "Shoot") need the smaller text scale the d-pad uses.
+        if (btnLabels[key] && String(btnLabels[key]).length > 2) b.classList.add("labelled");
         // Taps are latched as well, so a press shorter than a frame still counts.
         this._bindHold(b, () => { this.virtual[key] = true; this.virtualTaps.add(key); }, () => this.virtual[key] = false);
         wrap.appendChild(b);

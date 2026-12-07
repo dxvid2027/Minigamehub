@@ -1375,6 +1375,7 @@ export class Match {
     this._drawGoalFrames(ctx, S, ppm);
     this._drawParticles(ctx, S, ppm);
     if (this.vh.charging) this._drawPower(ctx, S, ppm);
+    this._drawLighting(ctx, w, h, S);
     this._drawOffscreen(ctx, w, h, S);
     this._drawScoreboard(ctx, w, h);
     this._drawMinimap(ctx, w, h);
@@ -1384,6 +1385,31 @@ export class Match {
       const k = this.setPiece.kind;
       this._hint(ctx, w, h, k === "corner" ? "Press Pass or Shoot to cross" : k === "throw" ? "Aim and press Pass to throw" : "Press Pass to kick off");
     }
+  }
+
+  /**
+   * Floodlights: four soft pools of light from the stadium corners (fixed to
+   * the pitch, so they slide with the camera) and a gentle vignette that
+   * pulls the eye to the middle of the screen.
+   */
+  _drawLighting(ctx, w, h, S) {
+    ctx.save();
+    ctx.globalCompositeOperation = "soft-light";
+    const r = Math.max(w, h) * 0.75;
+    for (const [x, y] of [[0, 0], [L, 0], [0, W], [L, W]]) {
+      const [px, py] = S(x, y);
+      const g = ctx.createRadialGradient(px, py, 0, px, py, r);
+      g.addColorStop(0, "rgba(255,250,225,0.55)"); g.addColorStop(0.5, "rgba(255,250,225,0.12)"); g.addColorStop(1, "rgba(255,250,225,0)");
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    }
+    ctx.globalCompositeOperation = "source-over";
+    if (!this._vig || this._vig.w !== w || this._vig.h !== h) {
+      const g = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.hypot(w, h) * 0.62);
+      g.addColorStop(0, "rgba(4,8,18,0)"); g.addColorStop(1, "rgba(4,8,18,0.38)");
+      this._vig = { w, h, g };
+    }
+    ctx.fillStyle = this._vig.g; ctx.fillRect(0, 0, w, h);
+    ctx.restore();
   }
 
   _hint(ctx, w, h, text) {

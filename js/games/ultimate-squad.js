@@ -27,7 +27,7 @@ import { simulateMatch } from "./goldenGoalCup.js";
 import { pickKits, badgeURL } from "./goldenGoalData.js";
 import {
   PLAYERS, PLAYER_COUNT, CLUBS, CLUB_BY_ID, NATION_BY_ID, LEAGUE_BY_ID, FORMATIONS, POS_GROUP,
-  fits, chemistry, teamRating, sellValue, EVENT_VARIANTS,
+  fits, chemistry, teamRating, sellValue, EVENT_VARIANTS, isIcon,
 } from "./utData.js";
 import { cardEl, packEl } from "./utCards.js";
 import { migrateSave } from "./utMigrate.js";
@@ -124,8 +124,13 @@ export class UltimateSquadGame extends GameBase {
   getTouchButtonLabels() { return { a: "Pass", b: "Shoot" }; }
   getScene() { return "arena"; }
   getPlayLabel() { return this._store().owned.length ? "Enter club" : "Create club"; }
-  /** Menus get a tall stage on phones; the match itself is 16:10. */
-  getStageRatio({ mobile, maxW, maxH }) { return mobile && this.mode !== "match" ? Math.max(0.6, maxW / maxH) : null; }
+  // Phones: the hub fills the screen; in portrait the match fills it too (the
+  // camera shows more of the pitch lengthways instead of a thin letterbox).
+  getStageRatio({ mobile, maxW, maxH }) {
+    if (!mobile) return null;
+    if (this.mode !== "match") return Math.max(0.6, maxW / maxH);
+    return maxW < maxH ? Math.max(0.62, maxW / maxH) : null;
+  }
 
   // ------------------------------------------------------------- SAVE ----
   _store() {
@@ -371,7 +376,8 @@ export class UltimateSquadGame extends GameBase {
     forms.addEventListener("change", () => { this._setFormation(forms.value); });
     const pitch = el("div", { class: "ut-pitch" });
     pitch.appendChild(this._chemLines(slots, t.xi));
-    slots.forEach(([pos, x, y], i) => {
+    slots.forEach(([pos, x, y0], i) => {
+      const y = this._pitchY(y0);
       const p = t.xi[i];
       const wrap = el("button", { class: "ut-slot", style: `left:${x * 100}%;top:${y * 100}%`, onClick: () => this._pickFor(i) });
       if (p) wrap.append(cardEl(p, "sm", { chem: t.chem.per[i], outPos: !fits(p, pos) }));
@@ -387,7 +393,7 @@ export class UltimateSquadGame extends GameBase {
         el("button", { class: "btn btn-ghost btn-sm", onClick: () => { this._autoBuild(); audioManager.play("powerup"); this._render(); } }, "✨ Auto-build"),
       ]),
       pitch,
-      el("p", { class: "ut-note" }, "Tap a position to choose a player. Chemistry dots: club, nation and league links among players in position (legends always full). Red border = out of position."),
+      el("p", { class: "ut-note" }, "Tap a position to choose a player. Chemistry dots: club, nation and league links among players in position (Icons — legends, Heroes and Thunderstruck Icons — always full). Red border = out of position."),
     );
   }
 
@@ -396,6 +402,9 @@ export class UltimateSquadGame extends GameBase {
    * do it: green for a strong link (same club, or same nation and league),
    * amber for a weak one (nation or league), red for none.
    */
+  /** Formation rows pulled in a little so the keeper and his label stay on the pitch. */
+  _pitchY(y) { return 0.1 + (y - 0.13) * 0.97; }
+
   _chemLines(slots, xi) {
     const NS = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(NS, "svg");
@@ -411,11 +420,11 @@ export class UltimateSquadGame extends GameBase {
       let cls = "none";
       if (a && b) {
         const club = a.club === b.club, nat = a.nation === b.nation, lea = a.league === b.league;
-        cls = a.type === "legend" || b.type === "legend" ? (nat ? "strong" : "weak") : club || (nat && lea) ? "strong" : nat || lea ? "weak" : "none";
+        cls = isIcon(a) || isIcon(b) ? (nat ? "strong" : "weak") : club || (nat && lea) ? "strong" : nat || lea ? "weak" : "none";
       } else cls = "empty";
       const line = document.createElementNS(NS, "line");
-      line.setAttribute("x1", slots[i][1] * 100); line.setAttribute("y1", slots[i][2] * 100);
-      line.setAttribute("x2", slots[j][1] * 100); line.setAttribute("y2", slots[j][2] * 100);
+      line.setAttribute("x1", slots[i][1] * 100); line.setAttribute("y1", this._pitchY(slots[i][2]) * 100);
+      line.setAttribute("x2", slots[j][1] * 100); line.setAttribute("y2", this._pitchY(slots[j][2]) * 100);
       line.setAttribute("class", cls);
       svg.appendChild(line);
     }
@@ -1932,7 +1941,7 @@ export class UltimateSquadGame extends GameBase {
         el("div", { class: "ut-score" }, [el("span", {}, s.club.name), el("b", {}, `${gf} – ${ga}`), el("span", {}, opp.club.name)]),
         scorers.length ? el("p", { class: "ut-note" }, `⚽ ${scorers.join(" · ")}`) : null,
         el("div", { class: "ut-rewards" }, [
-          pack ? el("div", {}, [packEl(PACKS[pack], "sm")]) : el("div", { class: "ut-meter" }, [el("i", { style: `--a:${Math.min(100, meterBefore)}%;--b:${Math.min(100, s.meter)}%` })]),
+          pack ? el("div", {}, [packEl(PACKS[pack], "sm")]) : el("div", { class: "ut-meter", style: `--a:${Math.min(100, meterBefore)}%;--b:${Math.min(100, s.meter)}%` }, [el("i", {}, `${s.meter}%`)]),
           el("div", {}, [el("b", {}, pack ? `${PACKS[pack].name}!` : `Pack meter ${s.meter}/100`), el("span", {}, `+${gain} pack meter · ◉ ${formatNumber(coins)}`)]),
         ]),
         seasonMsg ? el("div", { class: "ut-season-msg" }, seasonMsg) : null,

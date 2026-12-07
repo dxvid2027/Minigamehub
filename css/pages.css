@@ -631,3 +631,6 @@ body.immersive .page { padding: 0; max-width: none; }
 .touch-controls.overlay.sides .action-btns button { opacity: 1; }
 .touch-controls.overlay.sides .stick-zone { width: 24%; }
 .touch-controls.overlay.sides .single-btn { right: max(14px, env(safe-area-inset-right)); }
+
+/* Word labels on stick buttons ("Pass", "Shoot") scale with the button so they stay inside it. */
+.touch-controls .action-btns button.labelled.labelled { font-size: calc(var(--btn, 62px) * .21); letter-spacing: .02em; line-height: 1; padding: 0 4px; }

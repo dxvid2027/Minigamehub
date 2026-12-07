@@ -1137,7 +1137,7 @@ em.up { color: var(--accent-good, #2ee6a6); } em.down { color: var(--text-3); }
 .utp { --pw: 92px; position: relative; width: var(--pw); aspect-ratio: .66; border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-align: center; padding: 6px;
   color: #2a1d06; background: linear-gradient(160deg, #fff0b0, #e8b840 45%, #a87420); border: 2px solid #ffe6a0; box-shadow: 0 8px 20px #0008; transition: transform .2s; }
 .utp.sm { --pw: 56px; } .utp.lg { --pw: 170px; }
-.utp b { font: 900 calc(var(--pw) * .12) Sora, Inter; line-height: 1.1; z-index: 1; }
+.utp b { font: 900 calc(var(--pw) * var(--fs, .12)) Sora, Inter; line-height: 1.1; z-index: 1; }
 .utp span { font: 800 calc(var(--pw) * .08) Inter; opacity: .75; z-index: 1; }
 .utp small { font: 700 calc(var(--pw) * .07) Inter; opacity: .7; z-index: 1; }
 .utp.sm span, .utp.sm small { display: none; }
@@ -1425,8 +1425,8 @@ em.up { color: var(--accent-good, #2ee6a6); } em.down { color: var(--text-3); }
 .ut-album small { color: #9aa8cc; font-size: .72rem; }
 .ut-season-msg.cup { background: linear-gradient(135deg, #ffd76a, #ff9f43); color: #2a1a00; }
 .ut-evgain { font-size: .78rem; color: #bfe9ff; font-weight: 700; }
-.ut-meter { width: 46px; height: 46px; border-radius: 50%; background: conic-gradient(#ffd76a var(--b), #ffffff18 0); display: grid; place-items: center; }
-.ut-meter i { width: 32px; height: 32px; border-radius: 50%; background: #10162b; }
+.ut-meter { width: 46px; height: 46px; border-radius: 50%; background: conic-gradient(#c9a24a var(--a), #ffd76a var(--a) var(--b), #ffffff18 0); display: grid; place-items: center; box-shadow: 0 0 12px #ffd76a55; flex: none; }
+.ut-meter i { width: 34px; height: 34px; border-radius: 50%; background: #10162b; display: grid; place-items: center; font: 900 .7rem Sora, Inter; color: #ffe08a; font-style: normal; }
 .ut-meterline { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; font-size: .76rem; color: #ffe08a; }
 
 /* ---- Ultimate Squad: PlayStyles, event card types, mini events ---------- */
@@ -1511,3 +1511,10 @@ em.up { color: var(--accent-good, #2ee6a6); } em.down { color: var(--text-3); }
   background: linear-gradient(120deg, color-mix(in srgb, var(--e2) 70%, #000), var(--e3)); }
 .ut-ev-next .ic { font-size: 1.5rem; }
 .ut-ev-next small { display: block; opacity: .8; }
+
+/* Squad pitch: fills the room it has (wider on desktop), and the cards scale
+   with both its width and height so the back line and keeper never overlap. */
+.ut-pitch { container-type: size; aspect-ratio: auto; width: min(100%, 640px, calc((100cqh - 74px) * 1.2)); height: max(340px, calc(100cqh - 74px)); }
+.ut-pitch .ut-slot .utc.sm { --w: clamp(40px, min(14cqw, 11.2cqh), 68px); }
+.ut-pitch .ut-slot .utc.sm .utc-ovr { font-size: clamp(11px, min(4cqw, 3.2cqh), 17px); }
+.ut-pitch .ut-slot .utc.sm .utc-name { font-size: clamp(7px, min(2.3cqw, 1.85cqh), 10px); }

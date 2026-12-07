@@ -120,7 +120,8 @@ export function cardEl(p, size = "md", opts = {}) {
 export function packEl(def, size = "md") {
   return el("div", { class: `utp ${size} ${def.style}` }, [
     el("div", { class: "utp-shine" }),
-    el("b", {}, def.name.toUpperCase()),
+    // Long words (THUNDERSTRUCK) get a smaller font so they never get cut off.
+    el("b", { style: `--fs:${Math.min(0.12, 1.15 / Math.max(...def.name.split(/\s+/).map(w => w.length))).toFixed(3)}` }, def.name.toUpperCase()),
     el("span", {}, `${def.count} PLAYERS`),
     def.note ? el("small", {}, def.note) : null,
   ]);
