@@ -147,7 +147,30 @@ export class UltimateSquadGame extends GameBase {
     s.seen ??= []; s.ms ??= {}; s.sbc ??= {}; s.daily ??= null; s.history ??= [];
     // Saves from the old fictional player set get real players of the same kind and rating.
     if (migrateSave(s)) saveManager.saveNow();
+    if (this._repaired !== s) { this._repaired = s; if (this._repair(s)) saveManager.saveNow(); }
     return s;
+  }
+  /**
+   * Drops cards whose player no longer exists and empties squad slots that
+   * point at cards the club doesn't own (e.g. after a sale or a sync between
+   * devices) — those used to crash the hub with "p is null".
+   */
+  _repair(s) {
+    let changed = false;
+    const ok = s.owned.filter(o => o && PLAYERS[o.p]);
+    if (ok.length !== s.owned.length) { s.owned = ok; changed = true; }
+    const uids = new Set(s.owned.map(o => o.u));
+    const n = (FORMATIONS[s.squad.formation] || FORMATIONS["4-3-3"]).length;
+    if (!FORMATIONS[s.squad.formation]) { s.squad.formation = "4-3-3"; changed = true; }
+    if (!Array.isArray(s.squad.slots)) { s.squad.slots = []; changed = true; }
+    const seen = new Set();
+    const slots = Array.from({ length: n }, (_, i) => {
+      const u = s.squad.slots[i];
+      if (u == null || !uids.has(u) || seen.has(u)) return null;
+      seen.add(u); return u;
+    });
+    if (slots.some((u, i) => u !== (s.squad.slots[i] ?? null)) || s.squad.slots.length !== n) { s.squad.slots = slots; changed = true; }
+    return changed;
   }
   _save() { saveManager.saveNow(); }
   _p(pid) { return PLAYERS[pid]; }
@@ -750,7 +773,7 @@ export class UltimateSquadGame extends GameBase {
     s.seen = [...seen];
     if (pack.id !== "starter" && pack.id !== "pick") { s.stats.opened++; this._bump("opened", 1); this._evCount("opened", 1); this._miniCount("opened", 1); this._evXp(XP.pack); }
     this._save();
-    const cards = pids.map(id => PLAYERS[id]).sort((a, b) => b.ovr - a.ovr);
+    const cards = pids.map(id => PLAYERS[id]).filter(Boolean).sort((a, b) => b.ovr - a.ovr);
     const best = cards[0];
     const walkout = best.ovr >= 84 || best.type !== "base";
     const ov = el("div", { class: "ut-open" });
@@ -1886,7 +1909,8 @@ export class UltimateSquadGame extends GameBase {
     const order = [gk, ...lines[0], ...lines[1], ...lines[2]];
     const nums = [1, 3, 4, 5, 2, 8, 6, 10, 11, 9, 7];
     return order.map((r, k) => {
-      const p = r.p;
+      // An empty slot plays as a weak stand-in rather than breaking the match.
+      const p = r.p || PLAYERS.find(q => q.type === "base" && (r.pos === "GK" ? q.gk : !q.gk) && q.ovr <= 55) || PLAYERS[0];
       const fit = fits(p, r.pos) ? 1 : 0.85;
       const ch = chemPer ? [-4, 0, 1, 3][chemPer[r.i]] : 0;
       const st = p.stats;
