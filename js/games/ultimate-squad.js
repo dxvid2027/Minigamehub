@@ -34,7 +34,7 @@ import { migrateSave } from "./utMigrate.js";
 import { PLAYSTYLES, playstyleLift } from "./utPlaystyles.js";
 import { online, rivalRank } from "./utOnline.js";
 import { LiveSession, RemoteInput, SnapBuffer, readControls } from "./utLive.js";
-import { currentEvent, timeLeft, eventCards, packableEventCards, miniCards, MINI_EVENTS, currentMini, XP, XP_PER_LEVEL, CHALLENGES, TOKENS, TOKEN_GAIN, SHOP_PRICE, CUPS, cupTeam, EVENT_SBCS } from "./utEvent.js";
+import { currentEvent, timeLeft, eventCards, packableEventCards, miniCards, MINI_EVENTS, currentMini, XP, XP_PER_LEVEL, CHALLENGES, TOKENS, TOKEN_GAIN, SHOP_PRICE, CUPS, cupTeam, EVENT_SBCS, shopEventCards, SHOP_LOCKED } from "./utEvent.js";
 
 // --- Packs -----------------------------------------------------------------
 // Each slot is a rating range; within it, higher ratings are rarer.
@@ -42,11 +42,11 @@ const S = (lo, hi, extra = {}) => ({ lo, hi, ...extra });
 export const PACKS = {
   bronze:   { name: "Bronze Pack", style: "bronze", price: 1200, count: 5, slots: [S(50, 64), S(50, 64), S(50, 64), S(50, 64), S(55, 70)] },
   silver:   { name: "Silver Pack", style: "silver", price: 4500, count: 6, slots: [S(65, 74), S(65, 74), S(65, 74), S(65, 74), S(65, 74), S(65, 74, { rare: true })] },
-  gold:     { name: "Gold Pack", style: "gold", price: 12000, count: 6, slots: [S(75, 86), S(75, 86), S(75, 86), S(75, 86), S(75, 86), S(75, 88, { rare: true, special: 0.02 })] },
-  premium:  { name: "Premium Gold", style: "premium", price: 25000, count: 9, slots: [...Array(6)].map(() => S(75, 86)).concat([...Array(3)].map(() => S(75, 90, { rare: true, special: 0.025 }))) },
-  raregold: { name: "Rare Gold", style: "rare", price: 40000, count: 6, slots: [...Array(6)].map(() => S(75, 91, { rare: true, special: 0.03 })), note: "All rare" },
-  jumbo:    { name: "Jumbo Rare", style: "jumbo", price: 85000, count: 12, slots: [S(82, 91, { rare: true })].concat([...Array(11)].map(() => S(75, 91, { rare: true, special: 0.03 }))), note: "One 82+ guaranteed" },
-  ultimate: { name: "Ultimate Pack", style: "ultimate", price: 0, count: 24, slots: [S(84, 91, { rare: true }), S(84, 91, { rare: true }), S(80, 96, { special: 0.5, kind: "inform" })].concat([...Array(21)].map(() => S(75, 91, { rare: true, special: 0.04 }))), note: "Two 84+ guaranteed" },
+  gold:     { name: "Gold Pack", style: "gold", price: 12000, count: 6, ev: 0.004, slots: [S(75, 86), S(75, 86), S(75, 86), S(75, 86), S(75, 86), S(75, 88, { rare: true, special: 0.02 })] },
+  premium:  { name: "Premium Gold", style: "premium", price: 25000, count: 9, ev: 0.004, slots: [...Array(6)].map(() => S(75, 86)).concat([...Array(3)].map(() => S(75, 90, { rare: true, special: 0.025 }))) },
+  raregold: { name: "Rare Gold", style: "rare", price: 40000, count: 6, ev: 0.006, slots: [...Array(6)].map(() => S(75, 91, { rare: true, special: 0.03 })), note: "All rare" },
+  jumbo:    { name: "Jumbo Rare", style: "jumbo", price: 85000, count: 12, ev: 0.006, slots: [S(82, 91, { rare: true })].concat([...Array(11)].map(() => S(75, 91, { rare: true, special: 0.03 }))), note: "One 82+ guaranteed" },
+  ultimate: { name: "Ultimate Pack", style: "ultimate", price: 0, count: 24, ev: 0.006, slots: [S(84, 91, { rare: true }), S(84, 91, { rare: true }), S(80, 96, { special: 0.5, kind: "inform" })].concat([...Array(21)].map(() => S(75, 91, { rare: true, special: 0.04 }))), note: "Two 84+ guaranteed" },
   inform:   { name: "In-Form Pack", style: "inform", price: 0, count: 5, slots: [S(0, 99, { kind: "inform" })].concat([...Array(4)].map(() => S(78, 91, { rare: true }))), note: "One in-form guaranteed" },
   event:    { name: "Event Pack", style: "event", price: 35000, count: 6, slots: [S(0, 99, { kind: "event", chance: 0.3 })].concat([...Array(5)].map(() => S(76, 91, { rare: true }))), note: "30% event card" },
   eventplus: { name: "Event Pack+", style: "event", price: 0, count: 6, slots: [S(0, 99, { kind: "event" })].concat([...Array(5)].map(() => S(78, 91, { rare: true }))), note: "Event card guaranteed" },
@@ -91,7 +91,7 @@ const SBCS = [
   { id: "nation", name: "Nation Pride", text: "5 players from one nation", n: 5, same: "nation", reward: "premium", repeat: true },
   { id: "r80", name: "Rated 80 Squad", text: "8 players, average rating 80+", n: 8, minAvg: 80, reward: "jumbo" },
   { id: "r84", name: "Elite Exchange", text: "8 players, average rating 84+", n: 8, minAvg: 84, reward: "inform" },
-  { id: "r86", name: "Path to Legend", text: "11 players, average rating 86+", n: 11, minAvg: 86, reward: "legend" },
+  { id: "r86", name: "Path to Legend", text: "11 players, average rating 86+", n: 11, minAvg: 86, reward: "legend", perDay: true },
 ];
 
 /** Append, skipping the null placeholders of optional pieces. */
@@ -448,7 +448,7 @@ export class UltimateSquadGame extends GameBase {
       const y = this._pitchY(y0);
       const p = t.xi[i];
       const wrap = el("button", { class: "ut-slot", style: `left:${x * 100}%;top:${y * 100}%`, onClick: () => this._pickFor(i) });
-      if (p) wrap.append(cardEl(p, "sm", { chem: t.chem.per[i], outPos: !fits(p, pos) }));
+      if (p) wrap.append(cardEl(p, "sm", { chem: t.chem.per[i], outPos: !fits(p, pos), asPos: pos }));
       else wrap.append(el("div", { class: "utc sm empty" }, [el("b", {}, "+"), el("span", {}, pos)]));
       wrap.append(el("i", { class: "ut-slotpos" }, pos));
       pitch.appendChild(wrap);
@@ -461,7 +461,7 @@ export class UltimateSquadGame extends GameBase {
         el("button", { class: "btn btn-ghost btn-sm", onClick: () => { this._autoBuild(); audioManager.play("powerup"); this._render(); } }, "✨ Auto-build"),
       ]),
       pitch,
-      el("p", { class: "ut-note" }, "Tap a position to choose a player. Chemistry dots: club, nation and league links among players in position (Icons — legends, Heroes and Thunderstruck Icons — always full). Red border = out of position."),
+      el("p", { class: "ut-note" }, "Tap a position to choose a player. Chemistry dots: club, nation and league links among players in position (Icons — legends, Heroes and event Icons — always full). Red border = out of position; a green position means he covers it as one of his other positions."),
     );
   }
 
@@ -559,7 +559,7 @@ export class UltimateSquadGame extends GameBase {
       grid.innerHTML = "";
       const shown = list.filter(x => filter === "all" || fits(x.p, pos));
       for (const x of shown.slice(0, 120)) {
-        const c = cardEl(x.p, "md", { badge: inXi.has(x.o.u) ? "IN XI" : null, outPos: !fits(x.p, pos) });
+        const c = cardEl(x.p, "md", { badge: inXi.has(x.o.u) ? "IN XI" : null, outPos: !fits(x.p, pos), asPos: pos });
         c.addEventListener("click", () => {
           const j = s.squad.slots.indexOf(x.o.u);
           if (j >= 0) s.squad.slots[j] = cur;       // swap with its old slot
@@ -716,7 +716,7 @@ export class UltimateSquadGame extends GameBase {
       s.packs.length > 1 ? el("button", { class: "btn btn-ghost btn-sm", onClick: () => this._openOwned(s.packs[0]) }, "Open next") : null,
       el("div", { class: "ut-lbl" }, "Buy packs"),
       shop,
-      el("p", { class: "ut-note" }, "Ultimate, In-Form and Legend packs come only from objectives."),
+      el("p", { class: "ut-note" }, `Gold packs and up can hold a rare ${currentEvent().theme.icon} ${currentEvent().theme.name} card. Ultimate, In-Form and Legend packs come only from objectives.`),
     );
   }
 
@@ -735,8 +735,12 @@ export class UltimateSquadGame extends GameBase {
     for (let sl of def.slots) {
       let kind = sl.kind || null;
       if (kind === "event" && sl.chance && Math.random() > sl.chance) kind = null;
+      // Gold packs: each card has a small chance (def.ev) to be an event card
+      // instead — about 1 in 40 gold packs, 1 in 7 Ultimate packs. Never an Icon.
+      const fromGold = !kind && def.ev && Math.random() < def.ev;
+      if (fromGold) kind = "event";
       if (kind === "event") {
-        const evPool = packableEventCards(currentEvent().theme.id).filter(p => !out.includes(p.id));
+        const evPool = packableEventCards(currentEvent().theme.id).filter(p => !out.includes(p.id) && !(fromGold && p.variant === "icon"));
         // Headliners and heroes are the rarest of the set; 90+ almost never.
         const w = evPool.map(p => (p.headliner ? 0.2 : p.variant === "hero" ? 0.35 : 1) * packRate(p.ovr));
         let r = Math.random() * w.reduce((a, b) => a + b, 0), chosen = evPool[0];
@@ -1240,7 +1244,7 @@ export class UltimateSquadGame extends GameBase {
     for (const L of ev.pass) if (L.lv <= lv) { if (!st.got.free.includes(L.lv)) n++; if (st.elite && !st.got.elite.includes(L.lv)) n++; }
     for (const c of CHALLENGES) if ((st.c[c.key] || 0) >= c.goal && !st.ch.includes(c.id)) n++;
     if (this._calReady()) n++;
-    n += this._store().pendingIcon || 0;
+    n += (this._store().pendingIcon || 0) + (this._store().pendingHead || 0);
     const { def, st: ms } = this._mini();
     def.tasks.forEach((t, i) => { if ((ms.c[t.key] || 0) >= t.goal && !ms.got.includes(i)) n++; });
     return n;
@@ -1326,7 +1330,7 @@ export class UltimateSquadGame extends GameBase {
           this._save(); audioManager.play("achievement"); this._toastMsg(`Claimed ${n} rewards`); this._render();
         },
       }, `Claim all (${claimAll.length} levels)`) : null,
-      el("p", { class: "ut-note" }, `Card picks (🃏), headliners (⭐)${ev.pass.some(L => L.free === "icon" || L.elite === "icon") ? " and Icons (🌩️)" : ""} are claimed one by one — you choose the card.`),
+      el("p", { class: "ut-note" }, `Card picks (🃏), headliners (⭐)${ev.pass.some(L => L.free === "icon" || L.elite === "icon") ? ` and Icons (${ev.theme.icon})` : ""} are claimed one by one — you choose the card.`),
     );
     requestAnimationFrame(() => { const nx = track.querySelector(".next") || track.lastChild; track.scrollLeft = Math.max(0, nx.offsetLeft - track.clientWidth / 2); });
   }
@@ -1364,10 +1368,11 @@ export class UltimateSquadGame extends GameBase {
       el("span", { class: "n" }, i < cup.round ? "✔" : String(i + 1)),
       el("div", {}, [el("b", {}, r.name), el("small", {}, `vs ${cupTeam(t.id, id, i)} · ${r.events ? `${r.events} event card${r.events > 1 ? "s" : ""}${r.icons ? `, ${r.icons} Icon${r.icons > 1 ? "s" : ""}` : ""}${r.heads ? ` with headliners` : ""} · ` : ""}rating +${r.boost} · AI ${r.label}`)]),
     ])));
-    const prize = def.prize === "icon" ? "a Thunderstruck Icon pick" : `an ${PACKS[def.prize].name}`;
+    const prize = def.prize === "icon" ? `a ${t.name} Icon pick` : def.prize === "head" ? "a headliner pick" : `an ${PACKS[def.prize].name}`;
     const s = this._store();
     put(part,
-      s.pendingIcon ? el("button", { class: "btn btn-primary btn-lg ut-icon-claim", onClick: () => { s.pendingIcon--; this._save(); this._pickEventCard(true, true); } }, `🌩️ Choose your Storm Cup Icon${s.pendingIcon > 1 ? ` (${s.pendingIcon})` : ""}`) : null,
+      s.pendingIcon ? el("button", { class: "btn btn-primary btn-lg ut-icon-claim", onClick: () => { s.pendingIcon--; this._save(); this._pickEventCard(true, true); } }, `${t.icon} Choose your cup Icon${s.pendingIcon > 1 ? ` (${s.pendingIcon})` : ""}`) : null,
+      s.pendingHead ? el("button", { class: "btn btn-primary btn-lg ut-icon-claim", onClick: () => { s.pendingHead--; this._save(); this._pickEventCard(true); } }, `⭐ Choose your cup headliner${s.pendingHead > 1 ? ` (${s.pendingHead})` : ""}`) : null,
       picker,
       el("div", { class: `ut-cup-head ev-${t.id}`, style: `--e1:${t.colors[0]};--e2:${t.colors[1]};--e3:${t.colors[2]}` }, [
         el("span", { class: "trophy" }, def.icon),
@@ -1439,7 +1444,8 @@ export class UltimateSquadGame extends GameBase {
       this._miniCount("cupTitle", 1);
       this._evXp(600 + (R.length - 3) * 200);
       let prize;
-      if (def.prize === "icon") { this._store().pendingIcon = (this._store().pendingIcon || 0) + 1; prize = "a Thunderstruck Icon pick"; }
+      if (def.prize === "icon") { this._store().pendingIcon = (this._store().pendingIcon || 0) + 1; prize = `a ${currentEvent().theme.name} Icon pick`; }
+      else if (def.prize === "head") { this._store().pendingHead = (this._store().pendingHead || 0) + 1; prize = "a headliner pick"; }
       else { this._store().packs.push(def.prize); prize = PACKS[def.prize].name; }
       return `${def.icon} ${def.title.toUpperCase()} WINNERS${pens} ${prize} + ${T.icon} ${TOKEN_GAIN.cupRound + TOKEN_GAIN.cupWin}!`;
     }
@@ -1470,6 +1476,7 @@ export class UltimateSquadGame extends GameBase {
       item("◉", "2,500 coins", "Swap event currency for coins", SHOP_PRICE.coins, (pr) => buy(pr, "◉ 2,500", () => { s.coins += 2500; this._render(); })),
     ]);
     const grid = el("div", { class: "ut-grid ut-shop-cards" });
+    const { cards, locked } = shopEventCards(ev.theme.id);
     const shopCard = (p) => {
       const price = p.variant === "icon" ? SHOP_PRICE.icon : p.headliner ? SHOP_PRICE.head : p.variant === "hero" ? SHOP_PRICE.hero : p.variant === "rising" ? SHOP_PRICE.rising : SHOP_PRICE.card;
       const wrap = el("div", { class: "ut-shop-card" }, [
@@ -1489,9 +1496,11 @@ export class UltimateSquadGame extends GameBase {
     put(part,
       el("div", { class: "ut-shop-bal" }, [el("span", {}, T.icon), el("b", {}, formatNumber(st.tok)), el("small", {}, `${T.name} · earned from matches, wins, goals, the cup, challenges, the calendar and pass levels`)]),
       el("div", { class: "ut-lbl" }, "Packs & coins"), packs,
-      el("div", { class: "ut-lbl" }, "Pick the exact card you want"), grid,
+      el("div", { class: "ut-lbl" }, "Pick the exact card you want"),
+      locked.length ? el("p", { class: "ut-note ut-shop-lock" }, `🔒 The best ${ev.theme.name} cards (${locked.length}, every card rated ${locked[locked.length - 1].ovr}+) can't be bought — pull them from packs, or earn them in the pass, the calendar and the cups.`) : null,
+      grid,
     );
-    this._lazyGrid(grid, [...packableEventCards(ev.theme.id)].sort((a, b) => b.ovr - a.ovr), shopCard, 24, 24);
+    this._lazyGrid(grid, cards, shopCard, 24, 24);
   }
 
   // --- Calendar, challenges, event SBCs ------------------------------------
@@ -1604,7 +1613,7 @@ export class UltimateSquadGame extends GameBase {
     openModal({
       title: `${t.icon} Coming next: ${t.name}`,
       bodyNode: el("div", {}, [
-        el("p", { class: "ut-note" }, `${cards.length} special cards${cards.some(p => p.variant === "icon") ? `, including ${cards.filter(p => p.variant === "icon").length} Thunderstruck Icons with full Icon chemistry` : ""}.${cups ? ` ${cups.levels}-level pass · ${cups.cups.length} cup${cups.cups.length > 1 ? "s" : ""} · ${cups.days} days.` : ""}`),
+        el("p", { class: "ut-note" }, `${cards.length} special cards${cards.some(p => p.variant === "icon") ? `, including ${cards.filter(p => p.variant === "icon").length} ${t.name} Icons with full Icon chemistry` : ""}.${cups ? ` ${cups.levels}-level pass · ${cups.cups.length} cup${cups.cups.length > 1 ? "s" : ""} · ${cups.days} days.` : ""}`),
         grid,
       ]),
     });
@@ -1617,7 +1626,7 @@ export class UltimateSquadGame extends GameBase {
     const owned = new Set(s.owned.map(o => o.p));
     const n = cards.filter(p => owned.has(p.id)).length;
     put(part, el("div", { class: "ut-album" }, [el("b", {}, `${n}/${cards.length}`), el("div", { class: "ut-bar big" }, [el("i", { style: `width:${(n / cards.length) * 100}%` })]), el("small", {}, `${ev.theme.name} cards collected — only during this event`)]));
-    const notes = { icon: "Legends in a Thunderstruck card · full Icon chemistry · pass, Storm Cup, calendar, shop", star: "The regular event cards · packs, pass, shop and the cups", rising: "Young talents with a big upgrade · packs and shop", hero: "Legends back for the event · rare in packs, shop", mini: "Only from finishing a mini event" };
+    const notes = { icon: `Legends in a ${ev.theme.name} card · full Icon chemistry · ${ev.cups.some(c => CUPS[c].prize === "icon") ? "pass, cups, calendar, shop" : "pass, calendar, packs"}`, star: "The regular event cards · packs, pass, shop and the cups", rising: "Young talents with a big upgrade · packs and shop", hero: "Legends back for the event · rare in packs, shop", mini: "Only from finishing a mini event" };
     for (const v of ["star", "icon", "rising", "hero", "mini"]) {
       const list = cards.filter(p => (p.variant || "star") === v).sort((a, b) => b.ovr - a.ovr);
       if (!list.length) continue;
@@ -1636,7 +1645,7 @@ export class UltimateSquadGame extends GameBase {
   _passIcon(r) {
     if (r.startsWith("tokens")) return this._tokName().icon;
     if (r === "head") return "⭐";
-    if (r === "icon") return "🌩️";
+    if (r === "icon") return currentEvent().theme.icon;
     if (r.startsWith("pick")) return "🃏";
     if (r.startsWith("coins")) return "◉";
     return r === "event" || r === "eventplus" ? currentEvent().theme.icon : "🎁";
@@ -1677,7 +1686,7 @@ export class UltimateSquadGame extends GameBase {
       row.appendChild(c);
     }
     openModal({
-      title: icon ? `${t.icon} Choose your Thunderstruck Icon` : headliner ? `${t.icon} Choose your headliner` : `${t.icon} Choose an event card`,
+      title: icon ? `${t.icon} Choose your ${t.name} Icon` : headliner ? `${t.icon} Choose your headliner` : `${t.icon} Choose an event card`,
       bodyNode: el("div", { class: "ut-picker" }, [el("p", { class: "ut-note" }, "Tap the card you want. It joins your club for good."), row]),
       // Closing without choosing still pays out: you get the first card.
       onClose: () => { if (!picked) setTimeout(() => grant(three[0]), 50); },
@@ -1736,7 +1745,7 @@ export class UltimateSquadGame extends GameBase {
     if (r.startsWith("coins:")) return `◉ ${formatNumber(+r.slice(6))}`;
     if (r.startsWith("tokens:")) { const T = this._tokName(); return `${T.icon} ${r.slice(7)} ${T.name}`; }
     if (r === "head") return "⭐ Headliner pick";
-    if (r === "icon") return "🌩️ Thunderstruck Icon pick";
+    if (r === "icon") return `${currentEvent().theme.icon} ${currentEvent().theme.name} Icon pick`;
     if (r === "mini") { const c = miniCards(currentEvent().theme.id)[this._mini().k]; return `🃏 ${c ? `${c.short} ${c.ovr}` : "Mini event card"}`; }
     if (r.startsWith("pick:")) return "🃏 Event card pick";
     return `🎁 ${PACKS[r].name}`;
@@ -1765,9 +1774,12 @@ export class UltimateSquadGame extends GameBase {
     }));
     const sbc = el("div", { class: "ut-tasks" }, SBCS.map(c => {
       const times = s.sbc[c.id] || 0;
-      const locked = !c.repeat && times > 0;
+      // perDay: once a day, again from tomorrow.
+      const doneToday = c.perDay && s.sbcDay?.[c.id] === todayKey();
+      const locked = c.perDay ? doneToday : !c.repeat && times > 0;
+      const note = c.perDay ? ` · once a day${doneToday ? " · again tomorrow" : ""}` : c.repeat ? ` · repeatable${times ? ` (done ${times}×)` : ""}` : "";
       return el("div", { class: `ut-task sbc${locked ? " claimed" : ""}` }, [
-        el("div", { class: "tx" }, [el("b", {}, c.name), el("small", {}, `${c.text} → ${rewardName(c.reward)}${c.repeat ? ` · repeatable${times ? ` (done ${times}×)` : ""}` : ""}`)]),
+        el("div", { class: "tx" }, [el("b", {}, c.name), el("small", {}, `${c.text} → ${rewardName(c.reward)}${note}`)]),
         locked ? el("span", { class: "ok" }, "✔") : el("button", { class: "btn btn-ghost btn-sm", onClick: () => this._sbcPick(c) }, "Build"),
       ]);
     }));
@@ -1812,6 +1824,7 @@ export class UltimateSquadGame extends GameBase {
         this._evXp(XP.sbc);
         if (onSubmit) { closeModal(); onSubmit(); return; }
         s.sbc[c.id] = (s.sbc[c.id] || 0) + 1;
+        if (c.perDay) (s.sbcDay ??= {})[c.id] = todayKey();
         s.packs.push(c.reward);
         this._save(); audioManager.play("achievement"); closeModal();
         this._toastMsg(`${c.name} complete: ${PACKS[c.reward].name}!`);
@@ -1868,7 +1881,7 @@ export class UltimateSquadGame extends GameBase {
           el("b", { class: "ut-vs-v" }, "VS"),
           side(opp.club.name, opp.rating, null, badgeURL(opp.club)),
         ]),
-        kind === "cup" ? el("p", { class: "ut-note" }, `Knockout: win to go through (a draw goes to penalties). Each round won: ${this._tokName().icon} ${TOKEN_GAIN.cupRound} and event XP; lifting the cup: ${this._cupDef().prize === "icon" ? "a Thunderstruck Icon pick" : `an ${PACKS[this._cupDef().prize].name}`} and ${TOKEN_GAIN.cupWin} ${this._tokName().name}.${opp.xi.some(p => p.variant === "icon") ? " ⚠ They field Thunderstruck Icons." : ""}`)
+        kind === "cup" ? el("p", { class: "ut-note" }, `Knockout: win to go through (a draw goes to penalties). Each round won: ${this._tokName().icon} ${TOKEN_GAIN.cupRound} and event XP; lifting the cup: ${this._cupDef().prize === "icon" ? `a ${currentEvent().theme.name} Icon pick` : this._cupDef().prize === "head" ? "a headliner pick" : `an ${PACKS[this._cupDef().prize].name}`} and ${TOKEN_GAIN.cupWin} ${this._tokName().name}.${opp.xi.some(p => p.variant === "icon") ? ` ⚠ They field ${currentEvent().theme.name} Icons.` : ""}`)
           : el("p", { class: "ut-note" }, `Pack meter: win +34 · draw +20 · loss +12 (now ${s.meter || 0}/100). A full meter pays a pack. Coins on top.`),
         el("div", { class: "ut-lbl" }, "Match length"), lenSel,
       ]),

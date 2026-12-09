@@ -1549,3 +1549,34 @@ em.up { color: var(--accent-good, #2ee6a6); } em.down { color: var(--text-3); }
 .ut-vignette { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 1; pointer-events: none; border-radius: inherit;
   background: radial-gradient(ellipse at 50% 50%, transparent 55%, rgba(4, 8, 18, .38) 100%); }
 .ut-vignette[hidden] { display: none; }
+
+/* ---------- Ultimate Squad: Supernova ---------- */
+.utc.ev-nova, .utp.ev-nova { --e1: #7af7ff; --e2: #8a2be2; --e3: #120424; }
+.utc.ev-nova::before {
+  background:
+    radial-gradient(circle at 22% 26%, #fff 0 1.2px, transparent 1.8px) 0 0 / 19px 23px,
+    radial-gradient(circle at 68% 64%, #d9a8ff 0 1px, transparent 1.6px) 0 0 / 27px 31px,
+    radial-gradient(ellipse at 80% 12%, #ff5fe455, transparent 45%),
+    radial-gradient(ellipse at 15% 85%, #7af7ff44, transparent 50%);
+  animation: utTwinkle 3.6s ease-in-out infinite;
+}
+@keyframes utTwinkle { 0%, 100% { opacity: .4; } 50% { opacity: .85; } }
+.utc.event.ev-nova { border-color: #7af7ff; background: linear-gradient(165deg, #3b1a8a, #1a0a4a 50%, #120424); box-shadow: 0 0 16px #c03cffaa, 0 0 2px #7af7ff inset, 0 6px 16px #0008; }
+.utc.event.ev-nova .utc-ovr { color: #7af7ff; text-shadow: 0 0 8px #7af7ff88, 0 1px 2px #000; }
+.utc.event.v-rising.ev-nova { background: linear-gradient(165deg, #ff6fd8, #8a2be2 45%, #120424); border-color: #ffb3ef; }
+.utc.event.v-icon.ev-nova { border-color: #e6fbff;
+  background: radial-gradient(circle at 50% -10%, #ffffff 0, #7af7ffaa 20%, transparent 46%), linear-gradient(165deg, #c03cff, #4a138f 50%, #0a0220); box-shadow: 0 0 22px #7af7ffcc, 0 0 3px #fff inset, 0 6px 18px #000a; }
+.utc.event.v-icon.ev-nova .utc-tag { color: #e6fbff; }
+.utc.event.v-icon.ev-nova::after { background: conic-gradient(from 0deg, transparent, #7af7ff55, transparent 22%, #ff5fe455 50%, transparent 72%); }
+.ut-ev-head.ev-nova .ut-ev-fx, .ut-ev-banner.ev-nova::after { background:
+    radial-gradient(circle at 18% 30%, #fff 0 1.4px, transparent 2px) 0 0 / 28px 32px,
+    radial-gradient(circle at 60% 70%, #d9a8ff 0 1px, transparent 1.6px) 0 0 / 36px 30px,
+    radial-gradient(ellipse at 75% -10%, #ff5fe466, transparent 55%),
+    radial-gradient(ellipse at 10% 120%, #7af7ff55, transparent 55%);
+  animation: utTwinkle 4.5s ease-in-out infinite; }
+.ut-ev-banner.ev-nova { position: relative; overflow: hidden; }
+.ut-ev-banner.ev-nova::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; opacity: .6; }
+
+/* A player covering one of his other positions shows the slot's position. */
+.utc-pos.as { color: #6dffa8; text-shadow: 0 0 6px #2bd67b88; }
+.ut-shop-lock { border: 1px dashed #ffffff30; border-radius: 10px; padding: 8px 10px; }

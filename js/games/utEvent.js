@@ -27,7 +27,9 @@ export const ELITE_PRICE = 40000;
  */
 const OPENING = [
   { theme: "winter", days: 2 },
-  { theme: "thunder", days: 21 },
+  { theme: "thunder", days: 5 },
+  // Supernova, as big as Thunderstruck, took over on 9 Dec.
+  { theme: "nova", days: 21 },
 ];
 export const SCHEDULE = [
   { theme: "night", days: 14 },
@@ -35,6 +37,7 @@ export const SCHEDULE = [
   { theme: "fire", days: 14 },
   { theme: "winter", days: 14 },
   { theme: "thunder", days: 21 },
+  { theme: "nova", days: 21 },
 ];
 const CYCLE = SCHEDULE.reduce((n, e) => n + e.days, 0);
 const OPEN_DAYS = OPENING.reduce((n, e) => n + e.days, 0);
@@ -47,9 +50,9 @@ function slot(n) {
 
 /** What each event offers: pass length, login calendar, cups. */
 export function eventConfig(themeId, days = EVENT_DAYS) {
-  const big = themeId === "thunder";
+  const big = !!EVENT_THEMES.find(t => t.id === themeId)?.big;
   const levels = big ? 40 : LEVELS;
-  return { days, levels, pass: passFor(levels, big), calendar: calendarFor(days, big), cups: big ? ["thunder", "storm", "bolt"] : ["main"], elite: big ? 50000 : ELITE_PRICE };
+  return { days, levels, pass: passFor(levels, big), calendar: calendarFor(days, big), cups: EVENT_CUPS[themeId] || ["main"], elite: big ? 50000 : ELITE_PRICE, big };
 }
 
 /** The event running now, plus the one after it. */
@@ -74,6 +77,19 @@ export const eventCards = (themeId) => PLAYERS.filter(p => p.type === "event" &&
 /** Cards that can drop from packs and be bought: everything but mini-event rewards. */
 export const packableEventCards = (themeId) => eventCards(themeId).filter(p => p.variant !== "mini");
 export const miniCards = (themeId) => eventCards(themeId).filter(p => p.variant === "mini");
+/**
+ * Big events keep their 20 best cards out of the shop: those only come from
+ * packs, the pass, the calendar and the cups.
+ */
+export const SHOP_LOCKED = 20;
+export function shopEventCards(themeId) {
+  const cards = [...packableEventCards(themeId)].sort((a, b) => b.ovr - a.ovr || a.id - b.id);
+  if (!EVENT_THEMES.find(t => t.id === themeId)?.big) return { cards, locked: [] };
+  // Cards rated the same as the 20th best are locked too, so nothing in the
+  // shop is ever as good as a locked card.
+  const floor = cards[Math.min(SHOP_LOCKED, cards.length) - 1]?.ovr ?? 0;
+  return { cards: cards.filter(p => p.ovr < floor), locked: cards.filter(p => p.ovr >= floor) };
+}
 
 // XP for what you do during the event.
 export const XP = { match: 120, win: 100, draw: 40, goal: 25, pack: 30, daily: 150, sbc: 120 };
@@ -124,6 +140,7 @@ export const TOKENS = {
   winter: { name: "Snowflakes", icon: "❄️" }, night: { name: "Moon Coins", icon: "🌙" },
   neon: { name: "Volts", icon: "⚡" }, fire: { name: "Embers", icon: "🔥" },
   thunder: { name: "Bolts", icon: "🌩️" },
+  nova: { name: "Stardust", icon: "✨" },
 };
 export const TOKEN_GAIN = { match: 10, win: 15, goal: 3, challenge: 50, login: 40, cupRound: 80, cupWin: 400, sbc: 60, level: 20 };
 export const SHOP_PRICE = { card: 450, head: 1400, rising: 600, hero: 1100, icon: 2600, event: 180, eventplus: 420, raregold: 120, coins: 60 };
@@ -181,17 +198,24 @@ export const CUPS = {
     ],
   },
 };
+/** Supernova's three cups. None of them pays an Icon: Icons come from the pass, the calendar and packs. */
+CUPS.nova = { name: "Nova Cup", icon: "🏆", rounds: CUP_ROUNDS, prize: "eventplus", text: "The main cup: four rounds, a Legendary final." };
+CUPS.comet = { ...CUPS.bolt, name: "Comet Knockout", icon: "☄️", text: "Three quick rounds. A fast way to Stardust." };
+CUPS.galaxy = { ...CUPS.storm, name: "Galaxy Cup", icon: "🌌", prize: "head", needs: "nova", text: "Five rounds against Icon-led sides. Win it for a headliner pick." };
+/** Which cups each event runs (everything else: just the classic one). */
+const EVENT_CUPS = { thunder: ["thunder", "storm", "bolt"], nova: ["nova", "galaxy", "comet"] };
 export const CUP_TEAMS = {
   winter: ["Frost Giants", "Polar Lions", "Glacier Town", "Aurora Athletic"],
   night: ["Midnight Rovers", "Lunar FC", "Eclipse United", "Golden Owls"],
   neon: ["Pulse City", "Laser Lynx", "Voltage FC", "Synthwave United"],
   fire: ["Inferno Albion", "Magma Rangers", "Phoenix FC", "Blaze Kings"],
+  nova: ["Nebula Rovers", "Pulsar City", "Quasar United", "Orbit FC", "Meteor Athletic", "Andromeda XI", "Eclipse Wanderers", "Cosmos Kings"],
   thunder: ["Static Rovers", "Thunder Bay", "Tempest City", "Storm Kings", "Cyclone FC", "Lightning XI", "Voltaic United", "Zeus Athletic"],
 };
 /** The sides you meet in a cup, round by round. */
 export const cupTeam = (themeId, cupId, round) => {
   const names = CUP_TEAMS[themeId] || CUP_TEAMS.winter;
-  const off = { main: 0, thunder: 0, bolt: 2, storm: 3 }[cupId] || 0;
+  const off = { main: 0, thunder: 0, bolt: 2, storm: 3, nova: 0, comet: 2, galaxy: 3 }[cupId] || 0;
   return names[(round + off) % names.length];
 };
 
