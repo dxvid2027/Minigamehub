@@ -226,6 +226,7 @@ export const EVENT_THEMES = [
   { id: "fire", name: "Fire Kings", icon: "🔥", short: "FIRE", colors: ["#ffb347", "#e8361c", "#3a0a04"] },
   // Added later: its cards are generated in their own block at the very end.
   { id: "thunder", name: "Thunderstruck", icon: "🌩️", short: "THUNDERSTRUCK", colors: ["#ffe14a", "#6a2cff", "#0a0620"], big: true },
+  { id: "nova", name: "Supernova", icon: "💫", short: "SUPERNOVA", colors: ["#7af7ff", "#c03cff", "#120424"], big: true },
 ];
 // The first four themes share the original generators; never change this
 // list, or every later card id moves.
@@ -362,6 +363,70 @@ export const MINI_PER_EVENT = 7;
     for (const [key, v] of Object.entries(b.stats)) stats[key] = clamp(v + d + eRI(0, 2), 25, 99);
     add(b, { variant: "icon", icon: true, stats, ovr: target });
   }
+}
+
+// --- Supernova -----------------------------------------------------------------
+// The second big event, the same size as Thunderstruck: 48 stars, 14 rising,
+// 7 mini-event cards and 12 Supernova Icons. Its own seed, appended last.
+{
+  const er = mulberry32(515151);
+  const eRI = (a, b) => a + Math.floor(er() * (b - a + 1));
+  const T = "nova";
+  const used = new Set();
+  const take = (pool, n) => {
+    const out = [];
+    pool = [...pool];
+    while (out.length < n && pool.length) {
+      const p = pool.splice(Math.floor(er() * pool.length), 1)[0];
+      if (!used.has(p.id)) { out.push(p); used.add(p.id); }
+    }
+    return out;
+  };
+  const boosted = (b, boost, cap, statCap = 99) => {
+    const stats = {};
+    for (const [key, v] of Object.entries(b.stats)) stats[key] = clamp(v + boost + eRI(-1, 2), 25, statCap);
+    return { stats, ovr: Math.min(cap, ovrOf(b.pos, stats)) };
+  };
+  const add = (b, extra) => players.push({ ...b, id: players.length, base: b.id, type: "event", theme: T, headliner: false, rare: true, tier: "gold", ...extra });
+  const want = ["GK", "GK", "GK", "CB", "CB", "CB", "CB", "CB", "LB", "LB", "RB", "RB", "CDM", "CDM", "CDM", "CM", "CM", "CM", "CM", "CAM", "CAM", "CAM",
+    "LM", "RM", "LW", "LW", "LW", "RW", "RW", "RW", "ST", "ST", "ST", "ST", "ST", "ST", "CB", "CM", "CAM", "ST",
+    "LB", "RB", "CDM", "CM", "LW", "RW", "ST", "GK"];
+  const pool = players.filter(p => p.type === "base" && p.ovr >= 78).sort((a, b) => a.id - b.id);
+  want.forEach((pos, k) => {
+    const opts = pool.filter(p => p.pos === pos && !used.has(p.id));
+    const b = take(opts.length ? opts : pool, 1)[0];
+    const headliner = k % 5 === 4;
+    add(b, { variant: "star", headliner, ...boosted(b, headliner ? eRI(9, 11) : eRI(5, 8), headliner ? 95 : 92) });
+  });
+  const young = players.filter(p => p.type === "base" && p.age && p.age <= 22 && p.ovr >= 70).sort((a, b) => a.id - b.id);
+  for (const b of take(young, 14)) add(b, { variant: "rising", ...boosted(b, eRI(9, 12), 89) });
+  const golds = players.filter(p => p.type === "base" && p.ovr >= 77 && p.ovr <= 84).sort((a, b) => a.id - b.id);
+  for (const b of take(golds, MINI_PER_EVENT)) add(b, { variant: "mini", ...boosted(b, eRI(6, 8), 90) });
+  const legends = players.filter(p => p.type === "legend").sort((a, b) => b.ovr - a.ovr);
+  for (const b of take(legends.slice(0, 40), 12)) {
+    const target = Math.min(95, Math.max(89, b.ovr + eRI(1, 3)));
+    const d = target - b.ovr, stats = {};
+    for (const [key, v] of Object.entries(b.stats)) stats[key] = clamp(v + d + eRI(0, 2), 25, 99);
+    add(b, { variant: "icon", icon: true, stats, ovr: target });
+  }
+}
+
+// --- Extra positions ------------------------------------------------------------
+// On top of each position's usual alternatives, some players can cover more,
+// depending on their stats: quick centre-backs at full-back, fast strikers
+// on the wing, creative wingers in the hole, playmaking wide men in midfield.
+// Worked out from the final stats, so no random draw and no id changes.
+for (const p of players) {
+  const alt = [...(ALT[p.pos] || [])], st = p.stats, add = (...xs) => { for (const x of xs) if (x !== p.pos && !alt.includes(x)) alt.push(x); };
+  if (!p.gk && st.PAC != null) {
+    if (p.pos === "CB" && st.PAC >= 72) add(p.foot === "L" ? "LB" : "RB");
+    if (p.pos === "ST" && st.PAC >= 82 && st.DRI >= 80) add("LW", "RW");
+    if ((p.pos === "LW" || p.pos === "RW") && st.PAS >= 78 && st.DRI >= 82) add("CAM");
+    if (p.pos === "CAM" && st.PAC >= 80 && st.DRI >= 84) add("LW", "RW");
+    if ((p.pos === "LM" || p.pos === "RM") && st.PAS >= 78) add("CM");
+    if (p.pos === "CM" && st.DEF >= 75 && st.PHY >= 75) add("CB");
+  }
+  p.alt = alt;
 }
 
 // PlayStyles and PlayStyles+ for every card, from its final stats.

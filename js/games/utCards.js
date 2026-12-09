@@ -78,6 +78,8 @@ export const cardClass = (p) =>
  *  opts.chem   — 0..3 chemistry dots to show
  *  opts.badge  — small label in the corner, e.g. "NEW"
  *  opts.outPos — mark the player as out of position
+ *  opts.asPos  — the slot's position: shown instead of the card's own when
+ *                the player covers it as one of his other positions
  */
 export function cardEl(p, size = "md", opts = {}) {
   const club = CLUB_BY_ID[p.club], nation = NATION_BY_ID[p.nation];
@@ -85,7 +87,9 @@ export function cardEl(p, size = "md", opts = {}) {
   const card = el("div", { class: `utc ${size} ${cardClass(p)}${opts.outPos ? " outpos" : ""}`, "data-pid": p.id });
   const top = el("div", { class: "utc-top" }, [
     el("b", { class: "utc-ovr" }, String(p.ovr)),
-    el("span", { class: "utc-pos" }, p.pos),
+    opts.asPos && opts.asPos !== p.pos && p.alt.includes(opts.asPos)
+      ? el("span", { class: "utc-pos as", title: `${p.pos} playing ${opts.asPos}` }, opts.asPos)
+      : el("span", { class: "utc-pos" }, p.pos),
     size !== "sm" ? badgeImg(nation, "utc-flag") : null,
     size !== "sm" ? badgeImg(club, "utc-crest") : null,
   ]);
