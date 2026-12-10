@@ -310,7 +310,8 @@ export const Geometry = {
       positions: [-w/2, 0, -d/2,  w/2, 0, -d/2,  w/2, 0, d/2,  -w/2, 0, d/2],
       normals: [0,1,0, 0,1,0, 0,1,0, 0,1,0],
       uvs: [0,0, 1,0, 1,1, 0,1],
-      indices: [0, 1, 2, 0, 2, 3],
+      // Counter-clockwise seen from above, so the face points up and is not culled.
+      indices: [0, 2, 1, 0, 3, 2],
     };
   },
 
