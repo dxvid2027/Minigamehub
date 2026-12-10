@@ -525,6 +525,22 @@ export class Engine3D {
     return buffers;
   }
 
+  /**
+   * Uploads new geometry under a name that may already exist — for meshes
+   * that change while the game runs (a block world rebuilt after an edit).
+   * The old buffers are freed first.
+   */
+  replaceMesh(name, data) {
+    const old = this.meshes.get(name);
+    if (old) {
+      const gl = this.gl;
+      for (const k of ["pos", "normal", "uv", "index"]) gl.deleteBuffer(old[k]);
+      this.meshes.delete(name);
+    }
+    if (!data || !data.indices.length) return null;
+    return this.mesh(name, data);
+  }
+
   texture(name, factory) {
     if (this.textures.has(name)) return this.textures.get(name);
     const gl = this.gl;
